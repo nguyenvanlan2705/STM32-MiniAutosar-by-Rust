@@ -1,0 +1,310 @@
+# CAN / MCP2515 Draft
+
+## Purpose
+
+The current CAN work is a bring-up path for two external MCP2515 CAN controllers.
+This work is currently paused while the project returns to SPI/ADC AUTOSAR-style MCAL work.
+
+It is intentionally focused on validating:
+
+```text
+STM32 SPI1 -> MCP2515_1
+STM32 SPI2 -> MCP2515_2
+MCP2515_1 CAN TX -> CAN bus -> MCP2515_2 CAN RX
+MCP2515_2 CAN TX response -> CAN bus
+```
+
+The code is not yet a complete AUTOSAR CAN stack. It is the MCAL CAN driver draft plus a test `main.rs`.
+
+## Files
+
+```text
+src/mcal/type/can_type.rs          CAN public types and config structs
+src/mcal/cfg/can_cfg.rs            generated-style CAN config
+src/mcal/src/can.rs                CAN driver draft
+src/mcal/external/mcp2515_type.rs  MCP2515 register/type definitions
+src/mcal/external/mcp2515.rs       MCP2515 SPI command helpers
+src/mcal/cfg/mcp2515_cfg.rs        MCP2515 device config
+src/main.rs                        current MCP2515/CAN bring-up flow
+```
+
+## Current Hardware Mapping
+
+Controller mapping:
+
+```text
+CAN controller 0 -> MCP2515_1 -> SPI1
+CAN controller 1 -> MCP2515_2 -> SPI2
+```
+
+SPI mapping:
+
+```text
+MCP2515_1:
+PA4 -> CS
+PA5 -> SPI1_SCK
+PA6 -> SPI1_MISO
+PA7 -> SPI1_MOSI
+PA8 -> INT input
+
+MCP2515_2:
+PB12 -> CS
+PB13 -> SPI2_SCK
+PB14 -> SPI2_MISO
+PB15 -> SPI2_MOSI
+PA9 -> INT input
+```
+
+CAN bus wiring:
+
+```text
+MCP2515_1 CANH <-> MCP2515_2 CANH
+MCP2515_1 CANL <-> MCP2515_2 CANL
+GND common is recommended even when using TJA1050 modules
+```
+
+The modules currently used include MCP2515 plus TJA1050 transceiver and an 8 MHz crystal.
+
+## CAN Config
+
+Current CAN controller config:
+
+```text
+controller_id 0 -> MCP2515_1 -> 500 kbps
+controller_id 1 -> MCP2515_2 -> 500 kbps
+```
+
+Current hardware object config:
+
+```text
+HOH 0: HTH0, controller 0, TXB0
+HOH 1: HRH0, controller 0, RXB0
+HOH 2: HTH1, controller 1, TXB0
+HOH 3: HRH1, controller 1, RXB0
+```
+
+`controller_id` is the MCAL CAN controller id.
+`mcp2515_device_id` maps that CAN controller to the physical MCP2515 device.
+`controller_ref` inside a HOH points to the CAN controller id, not directly to an MCP device.
+
+## MCP2515 Bit Timing
+
+For 500 kbps with an 8 MHz MCP2515 oscillator, the current config is:
+
+```text
+CNF3 = 0x01
+CNF2 = 0x98
+CNF1 = 0x00
+```
+
+Important register-write detail:
+
+```text
+CNF3 = 0x28
+CNF2 = 0x29
+CNF1 = 0x2A
+```
+
+The MCP2515 auto-increments register addresses upward during a multi-byte write.
+Therefore the code writes starting at `CNF3`, with bytes ordered:
+
+```text
+[CNF3, CNF2, CNF1] = [0x01, 0x98, 0x00]
+```
+
+Do not write three bytes starting at `CNF1 = 0x2A`.
+That would write into:
+
+```text
+0x2A CNF1
+0x2B CANINTE
+0x2C CANINTF
+```
+
+and leave `CNF2/CNF3` wrong.
+
+## Current Init Flow
+
+`scheduler_oneshot_task()` initializes the platform:
+
+```text
+mcu_init()
+mcu_init_systick_1ms()
+scheduler_init()
+port_init()
+exti_init()
+ioif_init()
+comm_init()
+usart_init()
+adc_init()
+spi_init()
+can_init(&CAN_CONFIG)
+```
+
+`can_init()` currently:
+
+```text
+stores CAN_CONFIG pointer
+for each CAN controller:
+    set state UNINIT
+    reset MCP2515
+    write MCP2515 bitrate
+    set MCP2515 CONFIGURATION mode
+    set state STOPPED
+mark CAN driver initialized
+```
+
+`main.rs` then starts both CAN controllers:
+
+```text
+can_setcontrollermode(0, CAN_T_START) -> MCP2515_1 NORMAL
+can_setcontrollermode(1, CAN_T_START) -> MCP2515_2 NORMAL
+```
+
+## Current Main Bring-Up Flow
+
+Current test direction:
+
+```text
+MCP2515_1 sends CAN ID 0x123, payload 00 01 02 03 04 05 06 07
+MCP2515_2 polls CANINTF
+if RX0IF or RX1IF is set:
+    read RX data
+    clear the matching RX flag
+    if payload matches:
+        MCP2515_2 responds CAN ID 0x321, payload 55
+```
+
+`request_pending` prevents sending a new request every loop:
+
+```text
+request_pending = false -> send one MCP2 request
+request_pending = true  -> only poll MCP1 CANINTF
+RX handled or timeout   -> request_pending = false
+```
+
+This is for logic analyzer validation. It is not the final CAN scheduler architecture.
+
+## Current Pause Reason
+
+The SPI and MCP2515 register paths were validated:
+
+```text
+MCP2515 READ_STATUS responds over MISO.
+MCP2515 CANSTAT/CANCTRL register reads work.
+Both controllers can be switched to NORMAL mode.
+MCP2515_2 RXB0/RXB1 are configured accept-all for the raw test.
+```
+
+Observed MCP2515_1 transmit checkpoint after RTS:
+
+```text
+MCP1_HEADER_RESULT_DEBUG = 0
+MCP1_DATA_RESULT_DEBUG   = 0
+MCP1_RTS_RESULT_DEBUG    = 0
+MCP1_AFTER_RTS_TXB0CTRL  = 0x18
+MCP1_AFTER_RTS_TEC       = 24
+```
+
+`TXB0CTRL = 0x18` means:
+
+```text
+0x08 TXREQ set
+0x10 TXERR set
+```
+
+This means MCP2515_1 accepted the TX request and attempted transmission, but the CAN frame was not acknowledged or the physical CAN bus was not valid.
+
+At the same time MCP2515_2 showed:
+
+```text
+CANSTAT/CANCTRL normal mode bits = 0
+CNF1/CNF2/CNF3 = 0x00/0x98/0x01
+RXB0CTRL/RXB1CTRL accept-all
+CANINTF = 0
+REC = 0
+EFLG = 0
+```
+
+This suggests MCP2515_2 was configured correctly but did not see the incoming CAN bit stream.
+The remaining issue is therefore treated as CAN physical-layer bring-up, not a CAN driver API issue.
+
+CAN/MCP2515 work is parked until a more suitable STM32F407/native-CAN board or a more reliable CAN physical setup is available.
+
+## Logic Analyzer View
+
+With debug variables removed from `main.rs`, the expected SPI traffic is mostly:
+
+```text
+MCP2:
+READ TXB0CTRL
+WRITE TXB0SIDH..DLC
+WRITE TXB0D0..data
+RTS TXB0
+
+MCP1:
+READ CANINTF
+READ RXB0D0 or RXB1D0
+BIT_MODIFY CANINTF to clear RX flag
+WRITE TXB0SIDH..DLC for response
+WRITE TXB0D0 = 55
+RTS TXB0
+```
+
+If `can_write()` returns `CAN_BUSY`, the code may also issue:
+
+```text
+BIT_MODIFY TXB0CTRL, mask 0x08, data 0x00
+```
+
+This abort helper is bring-up-only recovery for a stuck TXREQ.
+
+## Blocking SPI vs Non-Blocking SPI
+
+The MCP2515 helpers currently use the blocking byte-level SPI helper:
+
+```rust
+spi_master_transfer_byte()
+```
+
+Changing to non-blocking SPI will not automatically make each CAN frame faster on the wire.
+It mainly lets the CPU do other work while the SPI transaction is in progress.
+
+For MCP2515, a useful future direction is transaction-level SPI:
+
+```text
+MCP_IDLE
+MCP_CS_LOW
+MCP_SEND_CMD
+MCP_SEND_ADDR
+MCP_TRANSFER_DATA
+MCP_CS_HIGH
+MCP_DONE
+```
+
+The important rule is that CS must stay LOW for the whole MCP2515 command.
+Do not interleave another MCP transaction until the current one completes.
+
+## Current Limitations
+
+```text
+CAN RX is still handled in the test main loop, not in Can_MainFunction_Read.
+CAN TX completion is not yet represented as CanIf_TxConfirmation.
+Bus-off and error-state handling are not implemented.
+MCP2515 INT pins are configured but not yet used as the main RX path.
+SPI still uses direct byte-level helpers instead of AUTOSAR Channel/Job/Sequence.
+The current main is a bring-up test and should later move into CAN main functions.
+MCP2515/TJA1050 physical CAN frame exchange is currently blocked by TXERR/no ACK behavior.
+```
+
+## Next Work
+
+```text
+Pause MCP2515 physical CAN debugging.
+Return to SPI AUTOSAR-style API design using the working SPI polling helper internally.
+Return to ADC AUTOSAR-style API design after SPI public API shape is clearer.
+When STM32F407/native CAN hardware is available, prefer native bxCAN bring-up over MCP2515 for the main CAN driver direction.
+Later move RX polling into Can_MainFunction_Read.
+Later move TX pending/confirmation handling into Can_MainFunction_Write.
+Later add error-state reporting from EFLG/TEC/REC or native CAN ESR/TEC/REC.
+```

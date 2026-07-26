@@ -1,37 +1,46 @@
 pub mod cfg;
 
-#[path = "src/port.rs"]
-pub mod port;
-#[path = "src/can.rs"]
-pub mod can;
-
-#[path = "src/mcu.rs"]
-pub mod mcu;
-#[path = "type/dio_type.rs"]
-pub mod dio_type;
-#[path = "src/dio.rs"]
-pub mod dio;
-#[path = "src/exti.rs"]
-pub mod exti;
-#[path = "src/usart.rs"]
-pub mod usart;
-#[path = "src/spi.rs"]
-pub mod spi;
-#[path = "type/usart_type.rs"]
-pub mod usart_type;
-#[path = "type/exti_type.rs"]
-pub mod exti_type;
-#[path = "type/mcu_type.rs"]
-pub mod mcu_type;
-#[path = "src/interrupcallback.rs"]
-pub mod interrupcallback;
-#[path = "src/adc.rs"]
 pub mod adc;
-#[path = "type/adc_type.rs"]
-pub mod adc_type;
-#[path = "type/spi_type.rs"]
-pub mod spi_type;
-#[path = "type/can_type.rs"]
-pub mod can_type;
+pub mod can;
+pub mod dio;
+pub mod exti;
+pub mod gpt;
+pub mod interrupcallback;
+pub mod mcu;
+pub mod port;
+pub mod pwm;
+pub mod spi;
+pub mod usart;
+pub mod wdg;
 
 pub mod external;
+
+pub mod adc_type {
+    pub use super::adc::adc_type::*;
+}
+
+pub mod can_type {
+    pub use super::can::can_type::*;
+}
+
+pub mod dio_type {
+    pub use super::dio::dio_type::*;
+}
+
+pub mod exti_type {
+    pub use super::exti::exti_type::*;
+}
+
+pub mod mcu_type {
+    #![allow(unused_imports)]
+
+    pub use super::mcu::mcu_type::*;
+}
+
+pub mod spi_type {
+    pub use super::spi::spi_internal_type::*;
+}
+
+pub mod usart_type {
+    pub use super::usart::usart_type::*;
+}

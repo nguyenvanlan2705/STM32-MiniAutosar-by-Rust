@@ -1,6 +1,6 @@
-use crate::register::syscfg_type::{get_syscfg_register, EXTILINE};
-use crate::register::rcc_type::{ get_rcc_register};
-use crate::register::gpio_type::{PORT};
+use crate::register::gpio_type::PORT;
+use crate::register::rcc_type::get_rcc_register;
+use crate::register::syscfg_type::{EXTILINE, get_syscfg_register};
 
 pub fn enable_syscfg_clock() {
     unsafe {
@@ -15,7 +15,7 @@ pub fn configure_exti_line(exti_line: EXTILINE, port_value: PORT) {
         let index = (exti_line as usize) >> 2;
         let shift = ((exti_line as usize) & 0x03) << 2;
         let current_value = core::ptr::read_volatile(&(*syscfg).exticr[index]);
-        let cleared_value = current_value & !(0xF << shift);  
+        let cleared_value = current_value & !(0xF << shift);
         let new_value = cleared_value | ((port_value as u32) << shift);
         core::ptr::write_volatile(&mut (*syscfg).exticr[index], new_value);
     }

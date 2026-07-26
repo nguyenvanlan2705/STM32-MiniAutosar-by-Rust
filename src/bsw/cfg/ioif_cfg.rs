@@ -1,9 +1,12 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 
-use crate::bsw::ioif::ioif_type::{IoIf_TxChannelType, IoIf_RxChannelType, 
-    IoIf_PeripheralType, IoIf_RxPdu, IoIf_TxPdu, IoIf_RxMode, IoIf_TxPduGroup, IoIf_TxChannelGroupType, IoIf_PduRuntimeStatus, IoIf_PduStatusType};
-use core::sync::atomic::{AtomicU8};
+use crate::bsw::ioif::ioif_type::{
+    IoIf_PduRuntimeStatus, IoIf_PduStatusType, IoIf_PeripheralType, IoIf_RxChannelType,
+    IoIf_RxMode, IoIf_RxPdu, IoIf_TxChannelGroupType, IoIf_TxChannelType, IoIf_TxPdu,
+    IoIf_TxPduGroup,
+};
+use core::sync::atomic::AtomicU8;
 
 const IOIF_RX_PDU_CONFIG: &[IoIf_RxPdu] = &[
     IoIf_RxPdu {
@@ -29,19 +32,19 @@ const IOIF_TX_PDU_CONFIG: &[IoIf_TxPdu] = &[
         channel: IoIf_TxChannelType::LED_RED,
     },
     IoIf_TxPdu {
-        index : 1,
+        index: 1,
         id: 0x201,
         peripheral: IoIf_PeripheralType::DIO,
         channel: IoIf_TxChannelType::LED_ORANGE,
     },
     IoIf_TxPdu {
-        index : 2,
+        index: 2,
         id: 0x202,
         peripheral: IoIf_PeripheralType::DIO,
         channel: IoIf_TxChannelType::LED_BLUE,
     },
     IoIf_TxPdu {
-        index : 3,
+        index: 3,
         id: 0x203,
         peripheral: IoIf_PeripheralType::DIO,
         channel: IoIf_TxChannelType::LED_YELLOW,

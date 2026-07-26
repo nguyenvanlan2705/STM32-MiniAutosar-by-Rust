@@ -1,7 +1,6 @@
 #![allow(dead_code)]
 #![allow(non_camel_case_types)]
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PORT {
     A,
@@ -75,35 +74,35 @@ pub struct PortPinConfig {
     pub alternate_function: Dio_AlternateFunctionType, // Added field for alternate function
 }
 // The port_config struct defines the configuration for a GPIO port, including an array of pin configurations.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]    
-pub struct PortConfig{
-    pub ports: &'static [PortPinConfig]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PortConfig {
+    pub ports: &'static [PortPinConfig],
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PortRegister{
-    pub moder : u32,
-    pub otyper : u32,
-    pub ospeedr : u32,
-    pub pupdr : u32,
-    pub idr : u32,
-    pub odr : u32,
-    pub bsrr : u32,
-    pub lckr : u32,
-    pub afrl : u32,
-    pub afrh : u32,
+pub struct PortRegister {
+    pub moder: u32,
+    pub otyper: u32,
+    pub ospeedr: u32,
+    pub pupdr: u32,
+    pub idr: u32,
+    pub odr: u32,
+    pub bsrr: u32,
+    pub lckr: u32,
+    pub afrl: u32,
+    pub afrh: u32,
 }
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dio_LevelType{
+pub enum Dio_LevelType {
     LOW = 0,
     HIGH = 1,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dio_AlternateFunctionType{
+pub enum Dio_AlternateFunctionType {
     AF0,
     AF1,
     AF2,

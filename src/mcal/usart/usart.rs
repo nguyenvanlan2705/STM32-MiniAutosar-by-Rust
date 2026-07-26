@@ -2,25 +2,26 @@
 #![allow(non_snake_case)]
 #![allow(non_camel_case_types)]
 
-use crate::mcal::usart_type::{UsartReturnType, UsartRxStatus, UsartTxStatus, Usart_ChannelConfigType,
-                                 UsartTxRxMode, UsartParityType};
-use crate::register::nvic::{nvic_enable_irq};
-use crate::register::usart::{
-    usart_disable_rx_interrupt, usart_disable_tx_interrupt, usart_enable,
-    usart_enable_periheral_clock, usart_enable_rx_interrupt, usart_enable_tx_interrupt,
-    usart_enable_txrx, usart_read, usart_read_direct, usart_rx_buffer_is_empty,
-    usart_set_baud_rate, usart_tx_buffer_is_full, usart_write, usart_write_direct, usart_tx_complete, usart_set_parity,
-    usart_enable_tc_interrupt, usart_disable_tc_interrupt, usart_clear_tc_flag,
-    usart_has_error, usart_clear_error_flags
+use crate::bsw::usartif::usartif_tx::usartif_tx_confirmation_by_channel;
+use crate::mcal::cfg::usart_cfg::USART_CHANNEL_CONFIG;
+use crate::mcal::usart_type::{
+    Usart_ChannelConfigType, UsartParityType, UsartReturnType, UsartRxStatus, UsartTxRxMode,
+    UsartTxStatus,
 };
-use crate::register::usart_type::{get_usart_register, UsartNumber};
+use crate::register::nvic::nvic_enable_irq;
+use crate::register::usart::{
+    usart_clear_error_flags, usart_clear_tc_flag, usart_disable_rx_interrupt,
+    usart_disable_tc_interrupt, usart_disable_tx_interrupt, usart_enable,
+    usart_enable_periheral_clock, usart_enable_rx_interrupt, usart_enable_tc_interrupt,
+    usart_enable_tx_interrupt, usart_enable_txrx, usart_has_error, usart_read, usart_read_direct,
+    usart_rx_buffer_is_empty, usart_set_baud_rate, usart_set_parity, usart_tx_buffer_is_full,
+    usart_tx_complete, usart_write, usart_write_direct,
+};
+use crate::register::usart_type::{UsartNumber, get_usart_register};
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
-use crate::mcal::cfg::usart_cfg::{USART_CHANNEL_CONFIG};
-use crate::bsw::usartif::usartif_tx::{usartif_tx_confirmation_by_channel};
-
 
 // Track initialization status for USART1, USART2, and USART6
-pub static USART_CHANNELS_INITIALIZED: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3]; 
+pub static USART_CHANNELS_INITIALIZED: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
 static USART1_TX_BUFFER: [AtomicU8; 128] = [const { AtomicU8::new(0) }; 128];
 static USART1_RX_BUFFER: [AtomicU8; 128] = [const { AtomicU8::new(0) }; 128];
 static USART2_TX_BUFFER: [AtomicU8; 128] = [const { AtomicU8::new(0) }; 128];
@@ -36,8 +37,8 @@ static USART_TX_DONE: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
 static USART_ERROR: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
 
 // This array is used to track the head and tail indices for each USART channel's TX and RX buffers. It helps manage the circular buffer behavior for asynchronous communication.
-static USART_HEAD : [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
-static USART_TAIL : [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
+static USART_HEAD: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
+static USART_TAIL: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
 
 /* Init */
 fn usart_channel_to_index(usart_number: UsartNumber) -> usize {
@@ -54,8 +55,7 @@ pub fn usart_init() {
             usart_enable_periheral_clock(channel.usart_number);
             if channel.baud_rate != 0 {
                 usart_set_baud_rate(channel.usart_number, channel.baud_rate);
-            }
-            else{
+            } else {
                 //DET report error: baud rate is zero
             }
             usart_enable_txrx(channel.usart_number);
@@ -69,7 +69,7 @@ pub fn usart_init() {
             usart_rx_ring_clear(channel.usart_number);
             usart_set_error(channel.usart_number, false);
             USART_CHANNELS_INITIALIZED[index].store(true, Ordering::SeqCst);
-        }else{
+        } else {
             // Channel already initialized, do nothing
         }
     }
@@ -467,12 +467,14 @@ pub fn usart_irq_handler(usart_number: UsartNumber) {
             usart_clear_error_flags(usart);
             return;
         }
-        if !usart_rx_buffer_is_empty(usart) { // RXNE flag
+        if !usart_rx_buffer_is_empty(usart) {
+            // RXNE flag
             let byte = usart_read_direct(usart_number);
             usart_rx_ring_push(usart_number, byte);
         }
         // Handle TXE (Transmit Data Register Empty) interrupt
-        if !usart_tx_buffer_is_full(usart) && usart_get_busy(usart_number, true) { // TXE flag
+        if !usart_tx_buffer_is_full(usart) && usart_get_busy(usart_number, true) {
+            // TXE flag
             // Handle the transmit event (e.g., send the next byte from a buffer)
             let index = usart_tx_get_index(usart_number);
             if index < usart_tx_get_len(usart_number) {
@@ -484,9 +486,8 @@ pub fn usart_irq_handler(usart_number: UsartNumber) {
                     // All bytes have been sent, disable TX interrupt
                     usart_disable_tx_interrupt(usart);
                     // Optionally, you can set a flag to indicate that transmission is complete
-                    usart_enable_tc_interrupt(usart);  // enable TCIE
+                    usart_enable_tc_interrupt(usart); // enable TCIE
                 }
-
             }
         }
         // Handle TC (Transmission Complete) interrupt

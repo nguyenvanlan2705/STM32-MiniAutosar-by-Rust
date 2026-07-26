@@ -8,7 +8,7 @@ pub struct Syscfg_Register {
     pub exticr: [u32; 4],
     pub cmpcr: u32,
 }
-const SYSCFG : *mut Syscfg_Register = 0x4001_3800 as *mut Syscfg_Register;
+const SYSCFG: *mut Syscfg_Register = 0x4001_3800 as *mut Syscfg_Register;
 pub fn get_syscfg_register() -> &'static mut Syscfg_Register {
     unsafe { &mut *SYSCFG }
 }

@@ -6,4 +6,3 @@ pub enum MCU_ClockResourceType {
     HSE,
     PLL,
 }
-

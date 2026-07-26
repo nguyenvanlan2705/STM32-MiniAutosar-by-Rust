@@ -36,14 +36,24 @@ pub const DIO_CHANNEL_CONFIG: Dio_ConfigType = Dio_ConfigType {
             pin: PIN::P3,
         },
         Dio_ChannelConfig {
-            channel: Dio_ChannelType::Mcp2515Cs,
+            channel: Dio_ChannelType::Mcp2515Cs_1,
             port: PORT::A,
             pin: PIN::P4,
         },
         Dio_ChannelConfig {
-            channel: Dio_ChannelType::mcp2515Int,
+            channel: Dio_ChannelType::mcp2515Int_1,
             port: PORT::A,
             pin: PIN::P8,
+        },
+        Dio_ChannelConfig {
+            channel: Dio_ChannelType::Mcp2515Cs_2,
+            port: PORT::B,
+            pin: PIN::P12,
+        },
+        Dio_ChannelConfig {
+            channel: Dio_ChannelType::mcp2515Int_2,
+            port: PORT::A,
+            pin: PIN::P9,
         },
     ],
 };

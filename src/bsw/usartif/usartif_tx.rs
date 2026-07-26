@@ -2,16 +2,22 @@
 #![allow(non_snake_case)]
 #![allow(non_camel_case_types)]
 
+use crate::bsw::cfg::usartif_cfg::{
+    USART_TXPDUCONFIG_SIZE, USARTIF_TX_PDUS_STATUS, get_usartif_txpdu_config,
+};
 use crate::bsw::common_type::{PduIdType, PduInfoType};
-use crate::bsw::usartif::usartif_type::{UsartIf_ReturnType, UsartIf_TxPduType, UsartIf_TxConfirmationStatus, USARTIF_INVALID_PDU_ID,UsartIf_PduStatus};
-use crate::bsw::cfg::usartif_cfg:: {get_usartif_txpdu_config, USART_TXPDUCONFIG_SIZE, USARTIF_TX_PDUS_STATUS};
+use crate::bsw::usartif::usartif_type::{
+    USARTIF_INVALID_PDU_ID, UsartIf_PduStatus, UsartIf_ReturnType, UsartIf_TxConfirmationStatus,
+    UsartIf_TxPduType,
+};
 use crate::mcal::usart::{usart_get_tx_status, usart_start_send_async};
-use crate::mcal::usart_type::{UsartTxStatus, UsartReturnType};
+use crate::mcal::usart_type::{UsartReturnType, UsartTxStatus};
 use crate::register::usart_type::UsartNumber;
-use core::sync::atomic::{ AtomicU8, AtomicU16, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
 
 static USARTIF_TX_CONFIRMATION_TABLE: [AtomicU8; USART_TXPDUCONFIG_SIZE] =
-    [const { AtomicU8::new(UsartIf_TxConfirmationStatus::USARTIF_TX_CONFIRMATION_NOT_OK as u8) }; USART_TXPDUCONFIG_SIZE];
+    [const { AtomicU8::new(UsartIf_TxConfirmationStatus::USARTIF_TX_CONFIRMATION_NOT_OK as u8) };
+        USART_TXPDUCONFIG_SIZE];
 
 static USARTIF_ACTIVE_TXPDU_ID: [AtomicU16; 3] = [
     //channel 1
@@ -35,11 +41,21 @@ fn usartif_get_pdu_status(txpduid: PduIdType) -> Option<UsartIf_PduStatus> {
     for pdu_status in USARTIF_TX_PDUS_STATUS.iter() {
         if pdu_status.pdu_id == txpduid {
             return match pdu_status.status.load(Ordering::SeqCst) {
-                x if x == UsartIf_PduStatus::USARTIF_IDLE as u8 => Some(UsartIf_PduStatus::USARTIF_IDLE),
-                x if x == UsartIf_PduStatus::USARTIF_PENDING as u8 => Some(UsartIf_PduStatus::USARTIF_PENDING),
-                x if x == UsartIf_PduStatus::USARTIF_BUSY as u8 => Some(UsartIf_PduStatus::USARTIF_BUSY),
-                x if x == UsartIf_PduStatus::USARTIF_COMPLETED as u8 => Some(UsartIf_PduStatus::USARTIF_COMPLETED),
-                x if x == UsartIf_PduStatus::USARTIF_ERROR as u8 => Some(UsartIf_PduStatus::USARTIF_ERROR),
+                x if x == UsartIf_PduStatus::USARTIF_IDLE as u8 => {
+                    Some(UsartIf_PduStatus::USARTIF_IDLE)
+                }
+                x if x == UsartIf_PduStatus::USARTIF_PENDING as u8 => {
+                    Some(UsartIf_PduStatus::USARTIF_PENDING)
+                }
+                x if x == UsartIf_PduStatus::USARTIF_BUSY as u8 => {
+                    Some(UsartIf_PduStatus::USARTIF_BUSY)
+                }
+                x if x == UsartIf_PduStatus::USARTIF_COMPLETED as u8 => {
+                    Some(UsartIf_PduStatus::USARTIF_COMPLETED)
+                }
+                x if x == UsartIf_PduStatus::USARTIF_ERROR as u8 => {
+                    Some(UsartIf_PduStatus::USARTIF_ERROR)
+                }
                 _ => None,
             };
         }
@@ -72,11 +88,11 @@ fn usartif_get_txpducfg_from_id(txpduid: PduIdType) -> Option<&'static UsartIf_T
     }
     None
 }
-fn usartif_det_check(txpduid: PduIdType, pduinfo : *const PduInfoType) -> UsartIf_ReturnType {
+fn usartif_det_check(txpduid: PduIdType, pduinfo: *const PduInfoType) -> UsartIf_ReturnType {
     if pduinfo.is_null() {
         //DET reporting for null pointer
         return UsartIf_ReturnType::USARTIF_NOT_OK;
-    }else {
+    } else {
         if unsafe { (*pduinfo).data.is_null() } {
             //DET reporting for null pointer
             return UsartIf_ReturnType::USARTIF_NOT_OK;
@@ -84,20 +100,19 @@ fn usartif_det_check(txpduid: PduIdType, pduinfo : *const PduInfoType) -> UsartI
         if unsafe { (*pduinfo).length == 0 } {
             //DET reporting for zero length
             return UsartIf_ReturnType::USARTIF_NOT_OK;
-        }
-        else {
+        } else {
             let txpducfg = usartif_get_txpducfg_from_id(txpduid);
             if let Some(txpducfg) = txpducfg {
                 if unsafe { (*pduinfo).length as u8 } > txpducfg.tx_pdu_length {
                     //DET reporting for length mismatch
                     return UsartIf_ReturnType::USARTIF_NOT_OK;
-                    }
-                    return UsartIf_ReturnType::USARTIF_OK;
                 }
+                return UsartIf_ReturnType::USARTIF_OK;
             }
-            //DET reporting for invalid PDU ID
-            return UsartIf_ReturnType::USARTIF_NOT_OK;
         }
+        //DET reporting for invalid PDU ID
+        return UsartIf_ReturnType::USARTIF_NOT_OK;
+    }
 }
 //Function to transmit a PDU to the lower layer driver
 pub fn usartif_transmit(txpduid: PduIdType, txpduinfo: *const PduInfoType) -> UsartIf_ReturnType {
@@ -115,19 +130,26 @@ pub fn usartif_transmit(txpduid: PduIdType, txpduinfo: *const PduInfoType) -> Us
     // Start the asynchronous transmission
     let data = unsafe {
         // Create a slice from the raw pointer and length
-        core::slice::from_raw_parts(txpduinfo.as_ref().unwrap().data, txpduinfo.as_ref().unwrap().length as usize)
+        core::slice::from_raw_parts(
+            txpduinfo.as_ref().unwrap().data,
+            txpduinfo.as_ref().unwrap().length as usize,
+        )
     };
 
-    
     let current_state = usartif_get_pdu_status(txpduid);
-    if current_state == Some(UsartIf_PduStatus::USARTIF_BUSY) || current_state == Some(UsartIf_PduStatus::USARTIF_PENDING) {
+    if current_state == Some(UsartIf_PduStatus::USARTIF_BUSY)
+        || current_state == Some(UsartIf_PduStatus::USARTIF_PENDING)
+    {
         //DET report error: PDU is already in a busy or pending state
         return UsartIf_ReturnType::USARTIF_NOT_OK;
     }
     // Set the PDU as active for the channel and update the status to PENDING
     usartif_set_pdu_status(txpduid, UsartIf_PduStatus::USARTIF_PENDING);
     // Set the confirmation status to NOT_OK initially, as the transmission has not yet completed
-    usartif_set_tx_confirmation_status(txpducfg, UsartIf_TxConfirmationStatus::USARTIF_TX_CONFIRMATION_NOT_OK);
+    usartif_set_tx_confirmation_status(
+        txpducfg,
+        UsartIf_TxConfirmationStatus::USARTIF_TX_CONFIRMATION_NOT_OK,
+    );
     usart_set_pdu_active(txpducfg.lower_channel, txpduid);
 
     let result = usart_start_send_async(txpducfg.lower_channel, data);
@@ -144,13 +166,16 @@ pub fn usartif_transmit(txpduid: PduIdType, txpduinfo: *const PduInfoType) -> Us
 }
 
 /* Confirmation session */
-fn usartif_set_tx_confirmation_status(txpdu: &UsartIf_TxPduType, status: UsartIf_TxConfirmationStatus) {
+fn usartif_set_tx_confirmation_status(
+    txpdu: &UsartIf_TxPduType,
+    status: UsartIf_TxConfirmationStatus,
+) {
     let index = txpdu.confirmation_index as usize;
     if index < USARTIF_TX_CONFIRMATION_TABLE.len() {
         USARTIF_TX_CONFIRMATION_TABLE[index].store(status as u8, Ordering::SeqCst);
     }
 }
-fn usartif_tx_confirmation(txpduid: PduIdType){
+fn usartif_tx_confirmation(txpduid: PduIdType) {
     // This function is called by the lower layer driver when the transmission is complete
     // You can implement any necessary actions here, such as notifying the upper layer
     // For example, you can log the confirmation or trigger a callback
@@ -158,8 +183,11 @@ fn usartif_tx_confirmation(txpduid: PduIdType){
     let txpdu = usartif_get_txpducfg_from_id(txpduid);
     if let Some(txpdu) = txpdu {
         // Update the confirmation status in the table
-        usartif_set_tx_confirmation_status(txpdu, UsartIf_TxConfirmationStatus::USARTIF_TX_CONFIRMATION_OK);  
-        // Update the PDU status to COMPLETED 
+        usartif_set_tx_confirmation_status(
+            txpdu,
+            UsartIf_TxConfirmationStatus::USARTIF_TX_CONFIRMATION_OK,
+        );
+        // Update the PDU status to COMPLETED
         usartif_set_pdu_status(txpduid, UsartIf_PduStatus::USARTIF_COMPLETED);
     }
 }
@@ -185,5 +213,5 @@ pub fn usartif_get_tx_confirmation_status(txpduid: PduIdType) -> UsartIf_TxConfi
             }
         }
     }
-    UsartIf_TxConfirmationStatus::USARTIF_TX_CONFIRMATION_NOT_OK    
+    UsartIf_TxConfirmationStatus::USARTIF_TX_CONFIRMATION_NOT_OK
 }

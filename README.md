@@ -10,10 +10,11 @@ The active demo currently covers:
 - Register-level RCC, GPIO, SYSCFG, EXTI, and NVIC access.
 - MCAL-style `Mcu`, `Port`, `Dio`, and `Exti` modules.
 - MCAL-style `Adc` basic polling/non-blocking split for ADC1.
-- MCAL-style `Spi` polling draft for SPI1 master and SPI2 slave loopback testing.
+- MCAL-style `Spi` polling draft with AUTOSAR-like Channel/Job/Sequence sync transmit support; current MCP2515 bring-up still uses SPI1 and SPI2 byte helpers as masters.
+- MCAL-style `Can` draft over two external MCP2515 controllers.
 - Register-level clock and SysTick draft.
 - Register files are grouped into `src/register/type`, `src/register/src`, and `src/register/cfg`.
-- MCAL files are grouped into `src/mcal/type`, `src/mcal/src`, and `src/mcal/cfg`.
+- MCAL driver files are grouped by module under `src/mcal/<module>`, while generated-style config remains under `src/mcal/cfg`.
 - PA0 user button mapped to EXTI0.
 - EXTI0 interrupt dispatched through the custom vector table into the MCAL callback path.
 - EXTI1..4 and grouped EXTI9_5 / EXTI15_10 interrupt dispatch scaffolding.
@@ -25,12 +26,12 @@ The active demo currently covers:
 - ComM draft for requested/current communication mode management.
 - IoHwAb Sensor draft for LM35 over ADC1 channel 8.
 - IoIf RX PDU draft for ADC sensor latest-value reads.
-- SPI1/SPI2 loopback draft is being tested before moving toward MCP2515 CAN through SPI.
+- Two MCP2515 modules are being tested as an external CAN bus over SPI1/SPI2.
 - Interrupt/shared state currently uses atomics where practical:
   - `AtomicU8` for small status/count tables.
   - `AtomicUsize` for stored callback addresses in the EXTI callback table.
-- `main.rs` now reads the button-driven value through IoIf RX and writes LED single/group states through IoIf TX.
-- `main.rs` now runs through the scheduler loop. ADC sensor processing is handled by IoHwAb Sensor from a scheduler runnable.
+- `scheduler_oneshot_task()` initializes the platform services and MCAL drivers.
+- `main.rs` is currently a dedicated MCP2515/CAN bring-up loop for logic analyzer testing.
 - `target/` build output ignored through `.gitignore`.
 
 The current check command passes:
@@ -83,14 +84,15 @@ PB0 -> 3.3V  raw near 4095
 LM35 module validation pending until stable hardware/multimeter check
 ```
 
-Current SPI loopback checkpoint:
+Current MCP2515/CAN checkpoint:
 
 ```text
-SPI1 master -> SPI2 slave
-PA5 SCK     -> PB13 SCK
-PA7 MOSI    -> PB15 MOSI
-PA6 MISO    <- PB14 MISO
-PE3 HIGH keeps the onboard SPI sensor deselected so SPI1 MISO stays stable.
+MCP2515_1 -> SPI1 master, CS PA4, INT PA8
+MCP2515_2 -> SPI2 master, CS PB12, INT PA9
+Both MCP2515 modules use 8 MHz crystals and 500 kbps CAN timing.
+MCP2515_2 sends ID 0x123 with payload 00 01 02 03 04 05 06 07.
+MCP2515_1 polls CANINTF, reads RXB0/RXB1 data, and responds with ID 0x321 payload 55 when the request payload matches.
+The main loop keeps SPI traffic low for logic analyzer inspection.
 ```
 
 ## Documentation
@@ -109,4 +111,5 @@ PE3 HIGH keeps the onboard SPI sensor deselected so SPI1 MISO stays stable.
 - `docs/Usart.md`: USART register/MCAL notes.
 - `docs/UsartIf.md`: UsartIf TX/RX draft notes.
 - `docs/Adc.md`: ADC bring-up, IoHwAb Sensor flow, and LM35 validation notes.
-- `docs/Spi.md`: SPI register/MCAL draft, loopback wiring, and STM32F411 Discovery PE3 sensor-CS note.
+- `docs/Spi.md`: SPI register/MCAL draft, MCP2515 wiring, and STM32F411 Discovery PE3 sensor-CS note.
+- `docs/Can.md`: current CAN/MCP2515 driver draft, wiring, bit timing, and logic analyzer test flow.

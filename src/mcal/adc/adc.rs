@@ -1,16 +1,22 @@
 #![allow(dead_code)]
 
-use crate::register::adc::{ r_adc_enable, r_adc_is_conversion_complete, r_adc_read_data,
-    r_adc_enable_interrupt, r_adc_set_trigger_source, r_adc_set_alignment, r_adc_set_channel, r_adc_set_trigger_edge,
-    r_adc_set_resolution, r_adc_set_sample_time, r_adc_set_sequence, r_adc_single_conversion_start, r_adc_enable_peripheral_clock};
-use crate::mcal::adc_type::{ADCMethodType, ADCConversionType, ADCReturnType };
+use crate::mcal::adc_type::{ADCConversionType, ADCMethodType, ADCReturnType};
 use crate::mcal::cfg::adc_cfg::ADC_CONFIG;
+use crate::register::adc::{
+    r_adc_enable, r_adc_enable_interrupt, r_adc_enable_peripheral_clock,
+    r_adc_is_conversion_complete, r_adc_read_data, r_adc_set_alignment, r_adc_set_channel,
+    r_adc_set_resolution, r_adc_set_sample_time, r_adc_set_sequence, r_adc_set_trigger_edge,
+    r_adc_set_trigger_source, r_adc_single_conversion_start,
+};
 
-pub fn adc_init(){
+pub fn adc_init() {
     for channel_config in ADC_CONFIG.channels.iter() {
         r_adc_enable_peripheral_clock();
         r_adc_set_channel(channel_config.channel as u8);
-        r_adc_set_sample_time(channel_config.channel as u8, channel_config.sample_time as u8);
+        r_adc_set_sample_time(
+            channel_config.channel as u8,
+            channel_config.sample_time as u8,
+        );
         r_adc_set_sequence(&[channel_config.channel as u8]);
         r_adc_set_resolution(channel_config.resolution as u8);
         r_adc_set_alignment(channel_config.alignment);
@@ -27,7 +33,7 @@ pub fn adc_init(){
             r_adc_enable_interrupt();
         } else if channel_config.method == ADCMethodType::DMA {
             // Configure for DMA method
-        }else{
+        } else {
             // polling method
         }
         r_adc_enable();
@@ -42,7 +48,6 @@ pub fn adc_wait_for_conversion_complete(timeout: u32) -> bool {
             return false;
         }
         count += 1;
-        
     }
     true
 }

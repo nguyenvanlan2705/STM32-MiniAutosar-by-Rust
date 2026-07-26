@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use crate::register::nvic_type::{get_nvic_register, IRQn};
+use crate::register::nvic_type::{IRQn, get_nvic_register};
 
 pub fn nvic_enable_irq(irqn: IRQn) {
     unsafe {

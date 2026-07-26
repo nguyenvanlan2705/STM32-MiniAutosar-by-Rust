@@ -2,14 +2,20 @@
 #![allow(dead_code)]
 #![allow(non_camel_case_types)]
 
-
-use crate ::bsw::management::comm::comm_type::{ComM_NetWorkHandleType, ComMMode, ComMReturnType, ComMRequestedMode, ComM_StateType};
-use crate::bsw::cfg::comm_cfg::{COMM_NETWORK_HANDLE_COUNT, comm_get_network_handle_config, ComM_NetWorkHandleConfig, ComMUser};
+use crate::bsw::cfg::comm_cfg::{
+    COMM_NETWORK_HANDLE_COUNT, ComM_NetWorkHandleConfig, ComMUser, comm_get_network_handle_config,
+};
+use crate::bsw::management::comm::comm_type::{
+    ComM_NetWorkHandleType, ComM_StateType, ComMMode, ComMRequestedMode, ComMReturnType,
+};
 use core::sync::atomic::{AtomicU8, Ordering};
 
-static COMM_CURRENTCOMMODE: [AtomicU8; COMM_NETWORK_HANDLE_COUNT] = [const { AtomicU8::new(0) }; COMM_NETWORK_HANDLE_COUNT];
-static COMM_REQUESTEDCOMMODE: [AtomicU8; COMM_NETWORK_HANDLE_COUNT] = [const { AtomicU8::new(0) }; COMM_NETWORK_HANDLE_COUNT];
-static COMM_INTERNALSTATE: [AtomicU8; COMM_NETWORK_HANDLE_COUNT] = [const { AtomicU8::new(0) }; COMM_NETWORK_HANDLE_COUNT];
+static COMM_CURRENTCOMMODE: [AtomicU8; COMM_NETWORK_HANDLE_COUNT] =
+    [const { AtomicU8::new(0) }; COMM_NETWORK_HANDLE_COUNT];
+static COMM_REQUESTEDCOMMODE: [AtomicU8; COMM_NETWORK_HANDLE_COUNT] =
+    [const { AtomicU8::new(0) }; COMM_NETWORK_HANDLE_COUNT];
+static COMM_INTERNALSTATE: [AtomicU8; COMM_NETWORK_HANDLE_COUNT] =
+    [const { AtomicU8::new(0) }; COMM_NETWORK_HANDLE_COUNT];
 
 // Function to get the current communication mode for a given network handle
 pub fn comm_getcurrentcommode(network_handle: ComM_NetWorkHandleType) -> Option<ComMMode> {
@@ -36,7 +42,10 @@ fn comm_get_requestedmode(network_handle: ComM_NetWorkHandleType) -> Option<ComM
     }
 }
 // Function to get the requested communication mode for a given network handle
-fn comm_setcurrentcommode(network_handle: ComM_NetWorkHandleType, mode: ComMMode) -> ComMReturnType {
+fn comm_setcurrentcommode(
+    network_handle: ComM_NetWorkHandleType,
+    mode: ComMMode,
+) -> ComMReturnType {
     let index = network_handle as usize;
     if index >= COMM_NETWORK_HANDLE_COUNT {
         return ComMReturnType::COMM_E_NOT_OK;
@@ -45,7 +54,10 @@ fn comm_setcurrentcommode(network_handle: ComM_NetWorkHandleType, mode: ComMMode
     ComMReturnType::COMM_E_OK
 }
 // Function to set the requested communication mode for a given network handle
-fn comm_set_requestedcommode(network_handle: ComM_NetWorkHandleType, mode: ComMRequestedMode) -> ComMReturnType {
+fn comm_set_requestedcommode(
+    network_handle: ComM_NetWorkHandleType,
+    mode: ComMRequestedMode,
+) -> ComMReturnType {
     let index = network_handle as usize;
     if index >= COMM_NETWORK_HANDLE_COUNT {
         return ComMReturnType::COMM_E_NOT_OK;
@@ -57,7 +69,7 @@ fn comm_set_requestedcommode(network_handle: ComM_NetWorkHandleType, mode: ComMR
 fn comm_get_cfg_by_user(user: ComMUser) -> Option<&'static ComM_NetWorkHandleConfig> {
     let network_handle_config = comm_get_network_handle_config();
     for config in network_handle_config {
-        if config.user == user{
+        if config.user == user {
             return Some(config);
         }
     }
@@ -79,7 +91,10 @@ fn comm_get_internal_state(network_handle: ComM_NetWorkHandleType) -> Option<Com
         _ => None,
     }
 }
-fn comm_set_internal_state(network_handle: ComM_NetWorkHandleType, state: ComM_StateType) -> ComMReturnType {
+fn comm_set_internal_state(
+    network_handle: ComM_NetWorkHandleType,
+    state: ComM_StateType,
+) -> ComMReturnType {
     let index = network_handle as usize;
     if index >= COMM_NETWORK_HANDLE_COUNT {
         return ComMReturnType::COMM_E_NOT_OK;
@@ -88,31 +103,25 @@ fn comm_set_internal_state(network_handle: ComM_NetWorkHandleType, state: ComM_S
     ComMReturnType::COMM_E_OK
 }
 // Function to transition the internal state based on the current and requested communication modes
-fn comm_transition_state( state: ComM_StateType,requested: ComMRequestedMode,) -> ComM_StateType {
+fn comm_transition_state(state: ComM_StateType, requested: ComMRequestedMode) -> ComM_StateType {
     match (state, requested) {
-        (
-            ComM_StateType::COMM_NO_COM_NO_PENDING_REQUEST,
-            ComMRequestedMode::FULL_COMMUNICATION,
-        ) => ComM_StateType::COMM_NO_COM_REQUEST_PENDING,
+        (ComM_StateType::COMM_NO_COM_NO_PENDING_REQUEST, ComMRequestedMode::FULL_COMMUNICATION) => {
+            ComM_StateType::COMM_NO_COM_REQUEST_PENDING
+        }
 
-        (
-            ComM_StateType::COMM_NO_COM_REQUEST_PENDING,
-            ComMRequestedMode::FULL_COMMUNICATION,
-        ) => ComM_StateType::COMM_FULL_COM_NETWORK_REQUESTED,
+        (ComM_StateType::COMM_NO_COM_REQUEST_PENDING, ComMRequestedMode::FULL_COMMUNICATION) => {
+            ComM_StateType::COMM_FULL_COM_NETWORK_REQUESTED
+        }
 
-        (
-            ComM_StateType::COMM_FULL_COM_NETWORK_REQUESTED,
-            ComMRequestedMode::NO_COMMUNICATION,
-        ) => ComM_StateType::COMM_FULL_COM_READY_SLEEP,
+        (ComM_StateType::COMM_FULL_COM_NETWORK_REQUESTED, ComMRequestedMode::NO_COMMUNICATION) => {
+            ComM_StateType::COMM_FULL_COM_READY_SLEEP
+        }
 
-        (
-            ComM_StateType::COMM_FULL_COM_READY_SLEEP,
-            ComMRequestedMode::NO_COMMUNICATION,
-        ) => ComM_StateType::COMM_NO_COM_NO_PENDING_REQUEST,
-
-        (_, ComMRequestedMode::NO_COMMUNICATION) => {
+        (ComM_StateType::COMM_FULL_COM_READY_SLEEP, ComMRequestedMode::NO_COMMUNICATION) => {
             ComM_StateType::COMM_NO_COM_NO_PENDING_REQUEST
         }
+
+        (_, ComMRequestedMode::NO_COMMUNICATION) => ComM_StateType::COMM_NO_COM_NO_PENDING_REQUEST,
 
         (state, _) => state,
     }
@@ -129,10 +138,10 @@ fn comm_internal_state_to_current_mode(state: ComM_StateType) -> ComMMode {
     }
 }
 // Function to request a communication mode for a given user
-pub fn comm_requestcommode(user:ComMUser, mode:ComMRequestedMode) -> ComMReturnType {
+pub fn comm_requestcommode(user: ComMUser, mode: ComMRequestedMode) -> ComMReturnType {
     let cfg = comm_get_cfg_by_user(user);
     if let Some(cfg) = cfg {
-        return comm_set_requestedcommode(cfg.network_handle, mode)
+        return comm_set_requestedcommode(cfg.network_handle, mode);
     }
     ComMReturnType::COMM_E_NOT_OK
 }
@@ -140,9 +149,14 @@ pub fn comm_requestcommode(user:ComMUser, mode:ComMRequestedMode) -> ComMReturnT
 pub fn comm_init() {
     let network_handle_config = comm_get_network_handle_config();
     for config in network_handle_config {
-        COMM_CURRENTCOMMODE[config.network_handle as usize].store(ComMMode::NO_COMMUNICATION as u8, Ordering::Relaxed);
-        COMM_REQUESTEDCOMMODE[config.network_handle as usize].store(ComMRequestedMode::NO_COMMUNICATION as u8, Ordering::Relaxed);
-        COMM_INTERNALSTATE[config.network_handle as usize].store(ComM_StateType::COMM_NO_COM_NO_PENDING_REQUEST as u8, Ordering::Relaxed);
+        COMM_CURRENTCOMMODE[config.network_handle as usize]
+            .store(ComMMode::NO_COMMUNICATION as u8, Ordering::Relaxed);
+        COMM_REQUESTEDCOMMODE[config.network_handle as usize]
+            .store(ComMRequestedMode::NO_COMMUNICATION as u8, Ordering::Relaxed);
+        COMM_INTERNALSTATE[config.network_handle as usize].store(
+            ComM_StateType::COMM_NO_COM_NO_PENDING_REQUEST as u8,
+            Ordering::Relaxed,
+        );
     }
 }
 // Main function to be called periodically to update the communication modes

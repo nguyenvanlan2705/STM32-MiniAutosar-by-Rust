@@ -1,24 +1,38 @@
 #![allow(dead_code)]
 
+use crate::mcal::spi_type::{
+    SPIDataFrameFormatType, SPIFrameFormatType, SPIModeType, SPINSSControlType,
+};
+use crate::register::rcc_type::get_rcc_register;
 use crate::register::spi_type::{SPINumberType, get_spi_register};
-use crate::register::rcc_type::{get_rcc_register};
-use crate::mcal::spi_type::{SPIFrameFormatType, SPIDataFrameFormatType,SPIModeType, SPINSSControlType};
 
 pub fn r_spi_enable_peripheral_clock(spi_number: SPINumberType) {
-    let rcc =  get_rcc_register();
-    unsafe{
+    let rcc = get_rcc_register();
+    unsafe {
         match spi_number {
             SPINumberType::SPI1 => {
-                core::ptr::write_volatile(&mut rcc.rcc_apb2enr, core::ptr::read_volatile(&rcc.rcc_apb2enr) | (1 << 12)); // Enable SPI1 clock
+                core::ptr::write_volatile(
+                    &mut rcc.rcc_apb2enr,
+                    core::ptr::read_volatile(&rcc.rcc_apb2enr) | (1 << 12),
+                ); // Enable SPI1 clock
             }
             SPINumberType::SPI2 => {
-                core::ptr::write_volatile(&mut rcc.rcc_apb1enr, core::ptr::read_volatile(&rcc.rcc_apb1enr) | (1 << 14)); // Enable SPI2 clock
+                core::ptr::write_volatile(
+                    &mut rcc.rcc_apb1enr,
+                    core::ptr::read_volatile(&rcc.rcc_apb1enr) | (1 << 14),
+                ); // Enable SPI2 clock
             }
             SPINumberType::SPI3 => {
-                core::ptr::write_volatile(&mut rcc.rcc_apb1enr, core::ptr::read_volatile(&rcc.rcc_apb1enr) | (1 << 15)); // Enable SPI3 clock
+                core::ptr::write_volatile(
+                    &mut rcc.rcc_apb1enr,
+                    core::ptr::read_volatile(&rcc.rcc_apb1enr) | (1 << 15),
+                ); // Enable SPI3 clock
             }
             SPINumberType::SPI4 => {
-                core::ptr::write_volatile(&mut rcc.rcc_apb2enr, core::ptr::read_volatile(&rcc.rcc_apb2enr) | (1 << 13)); // Enable SPI4 clock
+                core::ptr::write_volatile(
+                    &mut rcc.rcc_apb2enr,
+                    core::ptr::read_volatile(&rcc.rcc_apb2enr) | (1 << 13),
+                ); // Enable SPI4 clock
             }
         }
     }
@@ -52,14 +66,17 @@ pub fn r_spi_set_clock_polarity(spi_number: SPINumberType, cpol: u8, cpha: u8) {
             core::ptr::write_volatile(&mut (*spi).cr1, new_cr1);
         }
     }
-    
 }
 
-pub fn r_spi_set_chip_select(spi_number: SPINumberType, select: SPINSSControlType, mastermode: SPIModeType) {
+pub fn r_spi_set_chip_select(
+    spi_number: SPINumberType,
+    select: SPINSSControlType,
+    mastermode: SPIModeType,
+) {
     if let Some(spi) = get_spi_register(spi_number) {
         unsafe {
             let cr1 = core::ptr::read_volatile(&(*spi).cr1);
-            let new_cr1 = if select == SPINSSControlType::SPI_NSS_SOFTWARE { 
+            let new_cr1 = if select == SPINSSControlType::SPI_NSS_SOFTWARE {
                 cr1 | (1 << 9) // Set SSM bit to select chip
             } else {
                 cr1 & !(1 << 9) // Clear SSM bit to deselect chip
@@ -116,7 +133,10 @@ pub fn r_spi_set_frame_format(spi_number: SPINumberType, lsb_first: SPIFrameForm
     }
 }
 
-pub fn r_spi_set_data_frame_format(spi_number: SPINumberType, data_frame_16bit: SPIDataFrameFormatType) {
+pub fn r_spi_set_data_frame_format(
+    spi_number: SPINumberType,
+    data_frame_16bit: SPIDataFrameFormatType,
+) {
     if let Some(spi) = get_spi_register(spi_number) {
         unsafe {
             let cr1 = core::ptr::read_volatile(&(*spi).cr1);

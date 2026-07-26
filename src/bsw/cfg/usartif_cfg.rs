@@ -2,20 +2,20 @@
 #![allow(non_snake_case)]
 #![allow(non_camel_case_types)]
 
+use crate::bsw::usartif::usartif_type::{
+    UsartIf_PduStatus, UsartIf_RxPduConfig, UsartIf_RxPduStatusType, UsartIf_RxPduType,
+    UsartIf_TxPduConfig, UsartIf_TxPduStatusType, UsartIf_TxPduType,
+};
 use crate::register::usart_type::UsartNumber;
-use crate::bsw::usartif::usartif_type::{UsartIf_TxPduType, UsartIf_TxPduConfig, UsartIf_TxPduStatusType,
-     UsartIf_RxPduStatusType, UsartIf_PduStatus, UsartIf_RxPduType, UsartIf_RxPduConfig};
-use core::sync::atomic::{AtomicU8};
+use core::sync::atomic::AtomicU8;
 /*TX Session */
-const USART_TXPDUCONFIG : UsartIf_TxPduConfig = UsartIf_TxPduConfig {
-    tx_pdu: &[
-        UsartIf_TxPduType {
-            tx_pdu_id: 0x00,
-            tx_pdu_length: 16,
-            lower_channel: UsartNumber::USART2,
-            confirmation_index: 0,
-        },
-    ],
+const USART_TXPDUCONFIG: UsartIf_TxPduConfig = UsartIf_TxPduConfig {
+    tx_pdu: &[UsartIf_TxPduType {
+        tx_pdu_id: 0x00,
+        tx_pdu_length: 16,
+        lower_channel: UsartNumber::USART2,
+        confirmation_index: 0,
+    }],
 };
 pub const USART_TXPDUCONFIG_SIZE: usize = USART_TXPDUCONFIG.tx_pdu.len();
 pub fn get_usartif_txpdu_config() -> &'static UsartIf_TxPduConfig {
@@ -31,17 +31,15 @@ pub static USARTIF_TX_PDUS_STATUS: [UsartIf_TxPduStatusType; USART_TXPDUCONFIG_S
 ];
 
 /*RX Session */
-const USART_RXPDUCONFIG : UsartIf_RxPduConfig = UsartIf_RxPduConfig {
-    rx_pdu: &[
-        UsartIf_RxPduType {
-            rx_pdu_id: 0x00,
-            rx_pdu_length: 16,
-            lower_channel: UsartNumber::USART2,
-            upper_id: 0x00,
-            rx_timeout: 1000, // Timeout in milliseconds
-            crc: true, // Enable CRC check for this PDU
-        },
-    ],
+const USART_RXPDUCONFIG: UsartIf_RxPduConfig = UsartIf_RxPduConfig {
+    rx_pdu: &[UsartIf_RxPduType {
+        rx_pdu_id: 0x00,
+        rx_pdu_length: 16,
+        lower_channel: UsartNumber::USART2,
+        upper_id: 0x00,
+        rx_timeout: 1000, // Timeout in milliseconds
+        crc: true,        // Enable CRC check for this PDU
+    }],
 };
 pub fn get_usartif_rxpdu_config() -> &'static UsartIf_RxPduConfig {
     &USART_RXPDUCONFIG

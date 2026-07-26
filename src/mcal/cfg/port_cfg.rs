@@ -1,5 +1,6 @@
 use crate::register::gpio_type::{
-    MODE, OUTPUTSPEED, OUTPUTTYPE, PIN, PORT, PULL, PortConfig, PortPinConfig, Dio_AlternateFunctionType
+    Dio_AlternateFunctionType, MODE, OUTPUTSPEED, OUTPUTTYPE, PIN, PORT, PULL, PortConfig,
+    PortPinConfig,
 };
 
 pub const PORT_CONFIG: PortConfig = PortConfig {
@@ -98,7 +99,6 @@ pub const PORT_CONFIG: PortConfig = PortConfig {
             pull: PULL::NONE,
             alternate_function: Dio_AlternateFunctionType::NONE, // SPI1_NSS Software controlled
         },
-
         PortPinConfig {
             port: PORT::A,
             pin: PIN::P5,
@@ -135,9 +135,9 @@ pub const PORT_CONFIG: PortConfig = PortConfig {
             pull: PULL::PULLUP,
             alternate_function: Dio_AlternateFunctionType::NONE, // MCP2515 INT pin
         },
-        // Configure PA12, PB13, PB14, PB15 for SPI2
+        // Configure PB12, PB13, PB14, PB15 for SPI2
         PortPinConfig {
-            port: PORT::A,
+            port: PORT::B,
             pin: PIN::P12,
             mode: MODE::OUTPUT,
             output_type: OUTPUTTYPE::PUSHPULL,
@@ -171,6 +171,15 @@ pub const PORT_CONFIG: PortConfig = PortConfig {
             output_speed: OUTPUTSPEED::VERYHIGH,
             pull: PULL::NONE,
             alternate_function: Dio_AlternateFunctionType::AF5, // SPI2_MOSI
+        },
+        PortPinConfig {
+            port: PORT::A,
+            pin: PIN::P9,
+            mode: MODE::INPUT,
+            output_type: OUTPUTTYPE::PUSHPULL,
+            output_speed: OUTPUTSPEED::LOW,
+            pull: PULL::PULLUP,
+            alternate_function: Dio_AlternateFunctionType::NONE, // MCP2515 INT pin for SPI2
         },
     ],
 };

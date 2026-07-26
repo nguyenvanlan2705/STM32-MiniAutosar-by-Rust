@@ -15,5 +15,4 @@ pub fn systick_init(core_clock_hz: u32, tick_hz: u32) {
         // Enable SysTick, use processor clock, enable interrupt
         core::ptr::write_volatile(&mut systick.SYST_CSR, 0x07);
     }
-    
 }

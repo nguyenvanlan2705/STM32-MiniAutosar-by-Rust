@@ -1,11 +1,13 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 
-use crate::mcal::dio::{dio_flipchannel, dio_readchannel_output, dio_writechannel, dio_writechannelgroup, get_channelgroup_cfg};
-use crate::register::gpio_type::{Dio_LevelType};
-use crate::bsw::iohwab::iohwab_type::{LedColor, LedState, LedGroup};
-use crate::mcal::dio_type::{Dio_ChannelType, Dio_ChannelGroupType};
-
+use crate::bsw::iohwab::iohwab_type::{LedColor, LedGroup, LedState};
+use crate::mcal::dio::{
+    dio_flipchannel, dio_readchannel_output, dio_writechannel, dio_writechannelgroup,
+    get_channelgroup_cfg,
+};
+use crate::mcal::dio_type::{Dio_ChannelGroupType, Dio_ChannelType};
+use crate::register::gpio_type::Dio_LevelType;
 
 fn led_color_to_channel(color: LedColor) -> Dio_ChannelType {
     match color {
@@ -29,7 +31,7 @@ pub fn led_state_to_level(state: LedState) -> Dio_LevelType {
         LedState::Toggle => Dio_LevelType::LOW, // Mặc định là LOW nếu không xác định
     }
 }
-pub fn led_toggle(color: LedColor){
+pub fn led_toggle(color: LedColor) {
     let channel = led_color_to_channel(color);
     let _ = dio_flipchannel(channel);
 }

@@ -1,15 +1,17 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 
-use crate::mcal::adc::{adc_read_conversion_result, adc_is_conversion_complete, adc_start_conversion};
-use crate::mcal::adc_type::{ADCReturnType};
-use crate::bsw::iohwab::iohwab_type::{SensorType, SensorStatusType, IoHwAb_SensorConfig, IoHwAb_ReturnType};
-use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
 use crate::bsw::cfg::iohwab_sensor_cfg::{SENSOR_CONFIG, SENSOR_COUNT};
+use crate::bsw::iohwab::iohwab_type::{
+    IoHwAb_ReturnType, IoHwAb_SensorConfig, SensorStatusType, SensorType,
+};
+use crate::mcal::adc::{
+    adc_is_conversion_complete, adc_read_conversion_result, adc_start_conversion,
+};
+use crate::mcal::adc_type::ADCReturnType;
+use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
 
-
-static SENSOR_VALUE_TABLE: [AtomicU16; SENSOR_COUNT] =
-    [const { AtomicU16::new(0) }; SENSOR_COUNT];
+static SENSOR_VALUE_TABLE: [AtomicU16; SENSOR_COUNT] = [const { AtomicU16::new(0) }; SENSOR_COUNT];
 
 static SENSOR_STATUS_TABLE: [AtomicU8; SENSOR_COUNT] =
     [const { AtomicU8::new(SensorStatusType::SENSOR_IDLE as u8) }; SENSOR_COUNT];
@@ -71,7 +73,7 @@ fn iohwab_sensor_start_measurement(sensor: SensorType) {
 }
 
 // Main function to be called periodically to handle sensor state transitions
-fn iohwab_sensor_poll_measurement(sensor : SensorType) {
+fn iohwab_sensor_poll_measurement(sensor: SensorType) {
     if let Some(cfg) = iohwab_get_sensor_cfg(sensor) {
         let index = cfg.index;
         let status = sensor_get_status_by_index(index);
@@ -95,21 +97,21 @@ fn iohwab_sensor_poll_measurement(sensor : SensorType) {
 
 pub fn iohwab_sensor_mainfunction() {
     for cfg in SENSOR_CONFIG.iter() {
-            let status = sensor_get_status_by_index(cfg.index);
-            match status {
-                SensorStatusType::SENSOR_IDLE => {
-                    iohwab_sensor_start_measurement(cfg.sensor_id);
-                }
-                SensorStatusType::SENSOR_CONVERTING => {
-                    iohwab_sensor_poll_measurement(cfg.sensor_id);
-                }
-                SensorStatusType::SENSOR_COMPLETE => {
-                    // Do nothing.
-                    // App/IoIf will read latest value.
-                }
-                SensorStatusType::SENSOR_ERROR => {
-                    iohwab_adc_error_recovery_procedure(cfg.index);
-                }
+        let status = sensor_get_status_by_index(cfg.index);
+        match status {
+            SensorStatusType::SENSOR_IDLE => {
+                iohwab_sensor_start_measurement(cfg.sensor_id);
+            }
+            SensorStatusType::SENSOR_CONVERTING => {
+                iohwab_sensor_poll_measurement(cfg.sensor_id);
+            }
+            SensorStatusType::SENSOR_COMPLETE => {
+                // Do nothing.
+                // App/IoIf will read latest value.
+            }
+            SensorStatusType::SENSOR_ERROR => {
+                iohwab_adc_error_recovery_procedure(cfg.index);
+            }
         }
     }
 }
@@ -128,5 +130,3 @@ pub fn iohwab_sensor_read_latest_value(sensor: SensorType, data: &mut u16) -> Io
         return IoHwAb_ReturnType::IOHWAB_E_NOT_OK;
     }
 }
-
-

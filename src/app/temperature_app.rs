@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
-use crate::bsw::ioif::{ioif_rx::ioif_read_rx_value};
-use crate::bsw::ioif::ioif_type::{IoIf_ReturnType};
+use crate::bsw::ioif::ioif_rx::ioif_read_rx_value;
+use crate::bsw::ioif::ioif_type::IoIf_ReturnType;
 
 pub fn temperature_measurement_app_1ms() -> u16 {
     let mut adc_raw_value: u16 = 0;

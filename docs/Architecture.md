@@ -38,6 +38,8 @@ MCAL                         active
     +-- Exti
     +-- Usart               draft polling init/write/read path
     +-- Adc                 basic ADC1 polling/non-blocking split
+    +-- Spi                 polling byte-level bring-up for SPI1/SPI2
+    +-- Can                 draft CAN driver over MCP2515 external controllers
     +-- SysTick             active as 1 ms system tick source
     +-- Nvic
     |
@@ -77,7 +79,68 @@ src/bsw/management   management modules such as ComM
 
 ## Current Active Runtime Flow
 
-The code path currently compiled and exercised by `main.rs` is:
+The code path currently compiled and exercised by `main.rs` is still a MCP2515/CAN debug loop, but CAN physical bring-up is now parked.
+The next architecture focus is SPI and ADC MCAL cleanup toward AUTOSAR-style APIs.
+
+One-shot initialization still goes through the scheduler service:
+
+```text
+main()
+    |
+    v
+scheduler_oneshot_task()
+    |
+    +-- mcu_init()
+    +-- mcu_init_systick_1ms()
+    +-- scheduler_init()
+    +-- port_init()
+    +-- exti_init()
+    +-- ioif_init()
+    +-- comm_init()
+    +-- usart_init()
+    +-- adc_init()
+    +-- spi_init()
+    +-- can_init(&CAN_CONFIG)
+```
+
+After one-shot init, the current `main.rs` does not run the normal scheduler loop.
+It still contains a small CAN/MCP2515 state machine used for logic analyzer validation:
+
+```text
+MCP2515_1 / CAN controller 0
+    |
+    v
+raw MCP2515 TXB0 load + RTS, ID 0x123, payload 00..07
+    |
+    v
+CAN bus through TJA1050 transceivers
+    |
+    v
+MCP2515_2 / CAN controller 1
+    |
+    v
+poll CANINTF
+    |
+    +-- RX0IF/RX1IF clear: keep waiting
+    |
+    +-- RX0IF/RX1IF set:
+          read RXB0D0/RXB1D0
+          compare payload
+          clear matching RX flag
+          raw MCP2515 TXB0 response, ID 0x321, payload 55
+```
+
+Current CAN checkpoint:
+
+```text
+SPI register access to both MCP2515 modules works.
+MCP2515_1 accepts header/data/RTS.
+After RTS, MCP2515_1 reports TXB0CTRL = 0x18 and TEC = 24.
+MCP2515_2 remains configured correctly but does not set RX flags.
+The remaining issue is treated as physical CAN/no-ACK bring-up, not the next software architecture priority.
+```
+
+The earlier application scheduler flow is still documented below as the intended BSW/application direction:
 
 ```text
 Custom Reset handler
@@ -359,16 +422,16 @@ UsartIf logical PDU wrapper
 ADC sensor abstraction through IoHwAb/IoIf
     |
     v
-SPI1/SPI2 loopback and future MCP2515 path
+SPI1/SPI2 MCP2515 bring-up
     |
     v
-PduR / Com
+CAN driver draft over MCP2515
     |
     v
-CAN later
+PduR / Com / CanIf direction
 ```
 
-USART can be used as a virtual transport to simulate PDU flow before real CAN is implemented.
+USART can still be used as a virtual transport to simulate PDU flow while the real CAN path is being matured.
 
 Current USART TX direction:
 
@@ -395,26 +458,35 @@ USART RX is currently a simple delimiter/buffer-length test on top of a MCAL rin
 Current SPI direction:
 
 ```text
-MCAL SPI config -> spi_init()
+MCAL SPI config -> Spi_Init(&SPI_CONFIG)
     |
     +-- deselect onboard SPI sensor by forcing PE3 high
     +-- initialize SPI1 as master
-    +-- initialize SPI2 as slave
-
-SPI2 preload byte -> SPI1 master transfer -> SPI1 receives MISO byte and SPI2 receives MOSI byte
+    +-- initialize SPI2 as master
 ```
 
 The PE3 step is board-specific for STM32F411 Discovery.
 It protects SPI1 MISO from the onboard SPI sensor during external loopback tests.
+
+SPI architecture decision:
+
+```text
+The existing byte-level SPI helpers are hardware-tested and should be kept.
+They should become internal/helper functions, not the final public AUTOSAR-like SPI API.
+The public SPI driver should move toward Channel, Job, Sequence, SetupEB, SyncTransmit, AsyncTransmit, and MainFunction_Handling.
+```
 
 Current MCP2515 direction:
 
 ```text
 MCAL external MCP2515 config
     |
-    +-- MCP2515 CS through Dio_ChannelType::Mcp2515Cs
-    +-- MCP2515 INT through optional Dio_ChannelType::mcp2515Int
-    +-- SPI channel through SPINumberType::SPI1
+    +-- MCP2515_1 CS through Dio_ChannelType::Mcp2515Cs_1
+    +-- MCP2515_2 CS through Dio_ChannelType::Mcp2515Cs_2
+    +-- MCP2515_1 INT through optional Dio_ChannelType::mcp2515Int_1
+    +-- MCP2515_2 INT through optional Dio_ChannelType::mcp2515Int_2
+    +-- MCP2515_1 SPI channel through SPINumberType::SPI1
+    +-- MCP2515_2 SPI channel through SPINumberType::SPI2
     |
     v
 MCP2515 driver
@@ -428,15 +500,62 @@ MCP2515 registers
 
 Architectural note:
 
-The current SPI MCAL is still a direct peripheral bring-up driver.
-It does not yet model the AUTOSAR SPI concepts of Channel, Job, and Sequence.
+The SPI MCAL now has a first AUTOSAR-like public API draft.
+It models Channel, Job, Sequence, IB, EB, and synchronous transmit while still using the proven polling byte helper internally.
 
 Target direction:
 
 ```text
-Spi Channel -> configured data buffer/frame
-Spi Job     -> chip-select controlled transfer
+Spi Channel  -> configured data buffer/frame
+Spi Job      -> chip-select controlled transfer
 Spi Sequence -> ordered jobs submitted to the SPI driver
 ```
 
-For now, MCP2515 is allowed to use the byte-level SPI helper directly so the external CAN controller can be validated before the SPI abstraction is refined.
+For now, MCP2515 is allowed to use the byte-level SPI helper directly so the external CAN controller can stay parked independently from the SPI API refactor.
+
+Current CAN direction:
+
+```text
+Can_ConfigType
+    |
+    +-- controllers map controller_id -> mcp2515_device_id
+    +-- hardware objects map HOH/HTH/HRH -> controller_ref + MCP TX/RX buffer
+    |
+    v
+Can_Init()
+    |
+    +-- reset each MCP2515
+    +-- write 500 kbps bit timing for 8 MHz oscillator
+    +-- leave controllers STOPPED in MCP2515 configuration mode
+    |
+    v
+Can_SetControllerMode(START)
+    |
+    +-- switch MCP2515 to NORMAL mode
+    |
+    v
+Can_Write(HTH, PDU)
+    |
+    +-- check TXREQ
+    +-- write SID/DLC
+    +-- write payload
+    +-- RTS selected TX buffer
+```
+
+CAN architecture decision:
+
+```text
+MCP2515 remains useful as an external-controller experiment.
+The main CAN driver direction should move to native STM32 bxCAN when STM32F407 hardware is available.
+That will better match AUTOSAR CAN MCAL expectations than an SPI-attached external CAN controller.
+```
+
+The current MCP2515 500 kbps timing is written as:
+
+```text
+CNF3 = 0x01
+CNF2 = 0x98
+CNF1 = 0x00
+```
+
+Because MCP2515 register auto-increment goes upward, the driver writes these bytes starting at `CNF3 = 0x28`.

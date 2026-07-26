@@ -9,9 +9,9 @@ use crate::register::syscfg::{configure_exti_line, enable_syscfg_clock};
 use crate::register::syscfg_type::EXTILINE;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-static EXTI_CALLBACK: [AtomicUsize; 16] = [const{AtomicUsize::new(0)}; 16];
+static EXTI_CALLBACK: [AtomicUsize; 16] = [const { AtomicUsize::new(0) }; 16];
 pub fn register_exti_callback(line: EXTILINE, callback: fn()) {
-        EXTI_CALLBACK[line as usize].store(callback as usize, Ordering::Release);
+    EXTI_CALLBACK[line as usize].store(callback as usize, Ordering::Release);
 }
 pub fn register_get_exti_callback(line: EXTILINE) -> Option<fn()> {
     let callback = EXTI_CALLBACK[line as usize].load(Ordering::Acquire);

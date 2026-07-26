@@ -1,18 +1,17 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 
-use crate::mcal::dio::{dio_readchannel};
-use crate::register::gpio_type::{Dio_LevelType};
-use crate::mcal::dio_type::{Dio_ChannelType};
-use crate::bsw::{iohwab::iohwab_type::{Button},
-                ioif::ioif_rx::ioif_rxindication};
+use crate::bsw::{iohwab::iohwab_type::Button, ioif::ioif_rx::ioif_rxindication};
+use crate::mcal::dio::dio_readchannel;
+use crate::mcal::dio_type::Dio_ChannelType;
+use crate::mcal::mcu::mcu_get_system_tick_count;
+use crate::register::gpio_type::Dio_LevelType;
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
-use crate::mcal::mcu::{mcu_get_system_tick_count};
 
-const BUTTON_DEBOUNCE_MS : u32 = 80; // Thời gian chống rung 80ms
+const BUTTON_DEBOUNCE_MS: u32 = 80; // Thời gian chống rung 80ms
 static LAST_TICK_BUTTON: AtomicU32 = AtomicU32::new(0);
 
-static BUTTON_COUNT : AtomicU8 = AtomicU8::new(0);
+static BUTTON_COUNT: AtomicU8 = AtomicU8::new(0);
 pub fn button_exti_notification() {
     let now_tick = mcu_get_system_tick_count();
     let last_tick = LAST_TICK_BUTTON.load(Ordering::Relaxed);
@@ -41,4 +40,3 @@ pub fn read_button_state(button: Button) -> Dio_LevelType {
     let channel = button_to_channel(button);
     dio_readchannel(channel)
 }
-

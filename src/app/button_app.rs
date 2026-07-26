@@ -1,5 +1,5 @@
-use crate::bsw::ioif::{ioif_rx::ioif_read_rx_value};
-use crate::bsw::ioif::ioif_type::{IoIf_ReturnType};
+use crate::bsw::ioif::ioif_rx::ioif_read_rx_value;
+use crate::bsw::ioif::ioif_type::IoIf_ReturnType;
 use core::sync::atomic::{AtomicU16, Ordering};
 
 static LAST_BUTTON_STATUS: AtomicU16 = AtomicU16::new(0);

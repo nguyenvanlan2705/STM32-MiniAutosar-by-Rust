@@ -1,26 +1,34 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 #![allow(unused)]
-use crate::{bsw::{
-    cfg::ioif_cfg::{IOIF_RX_PDU_COUNT, IOIF_RX_PDU_STATUS, ioif_get_rx_pdu_config}, ioif::ioif_type::{
-        IoIf_PeripheralType, IoIf_ReturnType, IoIf_RxChannelType, IoIf_RxMode, IoIf_RxPdu, IoIf_PduStatusType
-    },
-}, mcal::dio_type::StdReturnType::E_NOT_OK};
-use crate::mcal::adc_type::ADCReturnType;
-use crate::bsw::iohwab::{button::{get_button_count, read_button_state},
-                        iohwab_type::{Button, SensorStatusType, IoHwAb_ReturnType, SensorType},
-                        sensor::{iohwab_sensor_read_latest_value}};
-use core::sync::atomic::{AtomicU8, Ordering};
 use crate::bsw::common_type::PduIdType;
+use crate::bsw::iohwab::{
+    button::{get_button_count, read_button_state},
+    iohwab_type::{Button, IoHwAb_ReturnType, SensorStatusType, SensorType},
+    sensor::iohwab_sensor_read_latest_value,
+};
 use crate::bsw::ioif::ioif_type::IOIF_INVALID_PDU_ID;
+use crate::mcal::adc_type::ADCReturnType;
+use crate::{
+    bsw::{
+        cfg::ioif_cfg::{IOIF_RX_PDU_COUNT, IOIF_RX_PDU_STATUS, ioif_get_rx_pdu_config},
+        ioif::ioif_type::{
+            IoIf_PduStatusType, IoIf_PeripheralType, IoIf_ReturnType, IoIf_RxChannelType,
+            IoIf_RxMode, IoIf_RxPdu,
+        },
+    },
+    mcal::dio_type::StdReturnType::E_NOT_OK,
+};
+use core::sync::atomic::{AtomicU8, Ordering};
 
 static IOIF_INDICATION_TABLE: [AtomicU8; IOIF_RX_PDU_COUNT] =
     [const { AtomicU8::new(0) }; IOIF_RX_PDU_COUNT];
 
-
 pub fn ioif_clear_all_rx_runtime_status() {
     for i in 0..IOIF_RX_PDU_COUNT {
-        IOIF_RX_PDU_STATUS[i].status.store(IoIf_PduStatusType::IOIF_IDLE as u8, Ordering::Relaxed);
+        IOIF_RX_PDU_STATUS[i]
+            .status
+            .store(IoIf_PduStatusType::IOIF_IDLE as u8, Ordering::Relaxed);
     }
     ioif_clear_all_rx_indications();
 }
@@ -50,7 +58,9 @@ fn ioif_get_rx_pdu_status_by_id(id: PduIdType) -> Option<u8> {
 fn ioif_set_rx_pdu_status_by_id(id: PduIdType, status: IoIf_PduStatusType) {
     if let Some(index) = ioif_get_rx_index_by_id(id) {
         if index < IOIF_RX_PDU_COUNT {
-            IOIF_RX_PDU_STATUS[index].status.store(status as u8, Ordering::Relaxed);
+            IOIF_RX_PDU_STATUS[index]
+                .status
+                .store(status as u8, Ordering::Relaxed);
         }
     }
 }
@@ -65,7 +75,7 @@ fn get_rx_pdu_by_id(pdu_id: PduIdType) -> Option<&'static IoIf_RxPdu> {
     None
 }
 
-fn ioif_get_rx_indication(index : usize) -> Option<u8> {
+fn ioif_get_rx_indication(index: usize) -> Option<u8> {
     if index >= IOIF_RX_PDU_COUNT {
         return None;
     }
@@ -75,30 +85,30 @@ fn ioif_get_rx_indication(index : usize) -> Option<u8> {
         None
     }
 }
-fn ioif_is_rx_indication_active(index : usize) -> IoIf_ReturnType {
+fn ioif_is_rx_indication_active(index: usize) -> IoIf_ReturnType {
     if index >= IOIF_RX_PDU_COUNT {
         return IoIf_ReturnType::IOIF_E_NOT_OK;
     }
     if let Some(value) = ioif_get_rx_indication(index) {
-            IoIf_ReturnType::IOIF_E_OK
-        } else {
-            IoIf_ReturnType::IOIF_E_NOT_OK
-        }
-}
-fn ioif_set_rx_indication_by_index(index : usize) -> IoIf_ReturnType {
-    if index >= IOIF_RX_PDU_COUNT {
-        return IoIf_ReturnType::IOIF_E_NOT_OK;
-        }
-        IOIF_INDICATION_TABLE[index].store(1, Ordering::Relaxed);
         IoIf_ReturnType::IOIF_E_OK
+    } else {
+        IoIf_ReturnType::IOIF_E_NOT_OK
+    }
 }
-
-fn ioif_clear_rx_indication_by_index(index : usize) -> IoIf_ReturnType {
+fn ioif_set_rx_indication_by_index(index: usize) -> IoIf_ReturnType {
     if index >= IOIF_RX_PDU_COUNT {
         return IoIf_ReturnType::IOIF_E_NOT_OK;
     }
-        IOIF_INDICATION_TABLE[index].store(0, Ordering::Relaxed);
-        IoIf_ReturnType::IOIF_E_OK
+    IOIF_INDICATION_TABLE[index].store(1, Ordering::Relaxed);
+    IoIf_ReturnType::IOIF_E_OK
+}
+
+fn ioif_clear_rx_indication_by_index(index: usize) -> IoIf_ReturnType {
+    if index >= IOIF_RX_PDU_COUNT {
+        return IoIf_ReturnType::IOIF_E_NOT_OK;
+    }
+    IOIF_INDICATION_TABLE[index].store(0, Ordering::Relaxed);
+    IoIf_ReturnType::IOIF_E_OK
 }
 
 fn ioif_rxchannel_to_button(channel: IoIf_RxChannelType) -> Option<Button> {
@@ -108,7 +118,7 @@ fn ioif_rxchannel_to_button(channel: IoIf_RxChannelType) -> Option<Button> {
         _ => None,
     }
 }
-pub fn ioif_rxindication(pdu_id: PduIdType) -> IoIf_ReturnType{
+pub fn ioif_rxindication(pdu_id: PduIdType) -> IoIf_ReturnType {
     if pdu_id == IOIF_INVALID_PDU_ID {
         return IoIf_ReturnType::IOIF_E_NOT_OK;
     }
@@ -165,10 +175,11 @@ pub fn ioif_read_rx_value(pdu_id: PduIdType, data: &mut u16) -> IoIf_ReturnType 
     if let Some(pdu_cfg) = get_rx_pdu_by_id(pdu_id) {
         match pdu_cfg.peripheral {
             IoIf_PeripheralType::DIO => {
-                match pdu_cfg.mode{
+                match pdu_cfg.mode {
                     IoIf_RxMode::INTERRUPT => {
                         // Kiểm tra xem dữ liệu đã được nhận chưa
-                        if ioif_is_rx_indication_active(pdu_cfg.index) == IoIf_ReturnType::IOIF_E_OK {
+                        if ioif_is_rx_indication_active(pdu_cfg.index) == IoIf_ReturnType::IOIF_E_OK
+                        {
                             // Nếu dữ liệu đã được nhận, đọc giá trị từ phần cứng (ví dụ: từ GPIO)
                             *data = get_button_count() as u16; // Giả sử chúng ta đang đọc giá trị từ nút nhấn
                             // Sau khi đọc xong, xóa trạng thái nhận dữ liệu
@@ -196,7 +207,7 @@ pub fn ioif_read_rx_value(pdu_id: PduIdType, data: &mut u16) -> IoIf_ReturnType 
             }
             // Xử lý các kênh khác (ADC) nếu cần
             IoIf_PeripheralType::ADC => {
-                match pdu_cfg.mode{
+                match pdu_cfg.mode {
                     IoIf_RxMode::INTERRUPT => {
                         // Interrupt for ADC has not been implemented, so we return an error
                         ioif_set_rx_pdu_status_by_id(pdu_id, IoIf_PduStatusType::IOIF_ERROR);
@@ -210,11 +221,17 @@ pub fn ioif_read_rx_value(pdu_id: PduIdType, data: &mut u16) -> IoIf_ReturnType 
                             let result = iohwab_sensor_read_latest_value(sensor, data);
                             match result {
                                 IoHwAb_ReturnType::IOHWAB_E_OK => {
-                                    ioif_set_rx_pdu_status_by_id(pdu_id, IoIf_PduStatusType::IOIF_IDLE);
+                                    ioif_set_rx_pdu_status_by_id(
+                                        pdu_id,
+                                        IoIf_PduStatusType::IOIF_IDLE,
+                                    );
                                     IoIf_ReturnType::IOIF_E_OK
                                 }
                                 IoHwAb_ReturnType::IOHWAB_E_NOT_OK => {
-                                    ioif_set_rx_pdu_status_by_id(pdu_id, IoIf_PduStatusType::IOIF_ERROR);
+                                    ioif_set_rx_pdu_status_by_id(
+                                        pdu_id,
+                                        IoIf_PduStatusType::IOIF_ERROR,
+                                    );
                                     IoIf_ReturnType::IOIF_E_NOT_OK
                                 }
                             }
@@ -223,13 +240,13 @@ pub fn ioif_read_rx_value(pdu_id: PduIdType, data: &mut u16) -> IoIf_ReturnType 
                             IoIf_ReturnType::IOIF_E_NOT_OK
                         }
                     }
-                } 
+                }
             }
             _ => {
                 ioif_set_rx_pdu_status_by_id(pdu_id, IoIf_PduStatusType::IOIF_ERROR);
                 IoIf_ReturnType::IOIF_E_NOT_OK
             }
-        } 
+        }
     } else {
         IoIf_ReturnType::IOIF_E_NOT_OK
     }

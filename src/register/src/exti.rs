@@ -1,9 +1,9 @@
 #![allow(dead_code)]
 
-use crate::register::exti_type::{Exti_TriggerType};
+use crate::register::exti_type::Exti_TriggerType;
 use crate::register::exti_type::get_exti_register;
-use crate::register::syscfg_type::{EXTILINE};
-use crate::register::nvic_type::{IRQn};
+use crate::register::nvic_type::IRQn;
+use crate::register::syscfg_type::EXTILINE;
 
 pub fn enable_exti_line(exti_line: EXTILINE) {
     unsafe {

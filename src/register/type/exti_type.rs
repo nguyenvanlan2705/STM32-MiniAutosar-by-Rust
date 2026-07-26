@@ -2,7 +2,7 @@
 #![allow(non_camel_case_types)]
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExtiRegister{
+pub struct ExtiRegister {
     pub imr: u32,
     pub emr: u32,
     pub rtsr: u32,
@@ -10,7 +10,7 @@ pub struct ExtiRegister{
     pub swier: u32,
     pub pr: u32,
 }
-const EXTI : *mut ExtiRegister = 0x4001_3C00 as *mut ExtiRegister;
+const EXTI: *mut ExtiRegister = 0x4001_3C00 as *mut ExtiRegister;
 pub fn get_exti_register() -> &'static mut ExtiRegister {
     unsafe { &mut *EXTI }
 }
@@ -20,4 +20,3 @@ pub enum Exti_TriggerType {
     FALLING,
     RISING_FALLING,
 }
-

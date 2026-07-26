@@ -2,7 +2,6 @@
 #![allow(non_snake_case)]
 #![allow(non_camel_case_types)]
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SPINumberType {
     SPI1,
@@ -38,4 +37,3 @@ pub fn get_spi_register(spi_number: SPINumberType) -> Option<*mut SPI_Register> 
         SPINumberType::SPI4 => Some(SPI4),
     }
 }
-

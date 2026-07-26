@@ -2,16 +2,20 @@
 #![allow(non_snake_case)]
 #![allow(non_camel_case_types)]
 
-
-use crate::bsw::common_type::{PduInfoType};
-use crate::bsw::cfg::usartif_cfg::{get_usartif_rxpdu_config, USARTIF_RX_PDUS_STATUS};
-use crate::bsw::usartif::usartif_type::{UsartIf_ReturnType, UsartIf_RxPduType, UsartIf_RxPduConfig, 
-    USARTIF_INVALID_PDU_ID, UsartIf_PduStatus, UsartIf_RxIndicationaStatus};
-use crate::register::usart_type::UsartNumber;
-use core::sync::atomic::{AtomicU16, AtomicU32, AtomicUsize, AtomicU8, Ordering};
-use crate::mcal::usart::{usart_clear_error_status, usart_get_rx_status, usart_start_receive_async, usart_rx_ring_pop, usart_rx_ring_is_empty};
-use crate::mcal::usart_type::{UsartRxStatus, UsartReturnType};
+use crate::bsw::cfg::usartif_cfg::{USARTIF_RX_PDUS_STATUS, get_usartif_rxpdu_config};
+use crate::bsw::common_type::PduInfoType;
+use crate::bsw::usartif::usartif_type::{
+    USARTIF_INVALID_PDU_ID, UsartIf_PduStatus, UsartIf_ReturnType, UsartIf_RxIndicationaStatus,
+    UsartIf_RxPduConfig, UsartIf_RxPduType,
+};
 use crate::mcal::mcu::mcu_get_system_tick_count;
+use crate::mcal::usart::{
+    usart_clear_error_status, usart_get_rx_status, usart_rx_ring_is_empty, usart_rx_ring_pop,
+    usart_start_receive_async,
+};
+use crate::mcal::usart_type::{UsartReturnType, UsartRxStatus};
+use crate::register::usart_type::UsartNumber;
+use core::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicUsize, Ordering};
 
 static USARTIF_RX_BUFFER_PTR: [AtomicUsize; 3] = [
     AtomicUsize::new(0),
@@ -47,11 +51,8 @@ static USARTIF_ACTIVE_RX_CHANNEL: [AtomicU16; 3] = [
     AtomicU16::new(USARTIF_INVALID_PDU_ID),
 ];
 
-static USARTIF_RX_LAST_BYTE_TICK: [AtomicU32; 3] = [
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-    AtomicU32::new(0),
-];
+static USARTIF_RX_LAST_BYTE_TICK: [AtomicU32; 3] =
+    [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 
 fn usartif_update_last_byte_tick(channel: UsartNumber) {
     if let Some(index) = usartif_channel_to_index(channel) {
@@ -70,7 +71,7 @@ fn usartif_get_last_byte_tick(channel: UsartNumber) -> Option<u32> {
 fn usartif_increase_rx_index(index: usize) {
     if index < USART_RX_INDEX.len() {
         let current_index = USART_RX_INDEX[index].load(Ordering::SeqCst);
-        let new_index = current_index + 1; 
+        let new_index = current_index + 1;
         USART_RX_INDEX[index].store(new_index, Ordering::SeqCst);
     }
 }
@@ -110,12 +111,18 @@ fn usartif_channel_to_index(channel: UsartNumber) -> Option<usize> {
 }
 fn usartif_set_channel_indication(channel: UsartNumber) {
     if let Some(index) = usartif_channel_to_index(channel) {
-        USARTIF_INDICATION_TABLE[index].store(UsartIf_RxIndicationaStatus::USARTIF_RX_INDICATION_OK as u8, Ordering::SeqCst);
+        USARTIF_INDICATION_TABLE[index].store(
+            UsartIf_RxIndicationaStatus::USARTIF_RX_INDICATION_OK as u8,
+            Ordering::SeqCst,
+        );
     }
 }
 fn usartif_clear_channel_indication(channel: UsartNumber) {
     if let Some(index) = usartif_channel_to_index(channel) {
-        USARTIF_INDICATION_TABLE[index].store(UsartIf_RxIndicationaStatus::USARTIF_RX_INDICATION_NOT_OK as u8, Ordering::SeqCst);
+        USARTIF_INDICATION_TABLE[index].store(
+            UsartIf_RxIndicationaStatus::USARTIF_RX_INDICATION_NOT_OK as u8,
+            Ordering::SeqCst,
+        );
     }
 }
 fn usartif_set_channel_active(channel: UsartNumber) {
@@ -135,7 +142,7 @@ fn usartif_get_channel_active(channel: UsartNumber) -> Option<UsartNumber> {
     }
     None // Default case, you can handle it differently if needed
 }
-    
+
 fn usartif_reset_channel_active(channel: UsartNumber) {
     if let Some(index) = usartif_channel_to_index(channel) {
         USARTIF_ACTIVE_RX_CHANNEL[index].store(USARTIF_INVALID_PDU_ID, Ordering::SeqCst);
@@ -153,11 +160,21 @@ pub fn usartif_get_pdu_status(channel: UsartNumber) -> Option<UsartIf_PduStatus>
     for pdu_status in USARTIF_RX_PDUS_STATUS.iter() {
         if pdu_status.channel == channel {
             return match pdu_status.status.load(Ordering::SeqCst) {
-                x if x == UsartIf_PduStatus::USARTIF_IDLE as u8 => Some(UsartIf_PduStatus::USARTIF_IDLE),
-                x if x == UsartIf_PduStatus::USARTIF_PENDING as u8 => Some(UsartIf_PduStatus::USARTIF_PENDING),
-                x if x == UsartIf_PduStatus::USARTIF_BUSY as u8 => Some(UsartIf_PduStatus::USARTIF_BUSY),
-                x if x == UsartIf_PduStatus::USARTIF_COMPLETED as u8 => Some(UsartIf_PduStatus::USARTIF_COMPLETED),
-                x if x == UsartIf_PduStatus::USARTIF_ERROR as u8 => Some(UsartIf_PduStatus::USARTIF_ERROR),
+                x if x == UsartIf_PduStatus::USARTIF_IDLE as u8 => {
+                    Some(UsartIf_PduStatus::USARTIF_IDLE)
+                }
+                x if x == UsartIf_PduStatus::USARTIF_PENDING as u8 => {
+                    Some(UsartIf_PduStatus::USARTIF_PENDING)
+                }
+                x if x == UsartIf_PduStatus::USARTIF_BUSY as u8 => {
+                    Some(UsartIf_PduStatus::USARTIF_BUSY)
+                }
+                x if x == UsartIf_PduStatus::USARTIF_COMPLETED as u8 => {
+                    Some(UsartIf_PduStatus::USARTIF_COMPLETED)
+                }
+                x if x == UsartIf_PduStatus::USARTIF_ERROR as u8 => {
+                    Some(UsartIf_PduStatus::USARTIF_ERROR)
+                }
                 _ => None,
             };
         }
@@ -169,7 +186,7 @@ fn usartif_get_rxpducfg_from_id(channel: UsartNumber) -> Option<&'static UsartIf
     let rxpdu_config: &UsartIf_RxPduConfig = get_usartif_rxpdu_config();
     for rxpdu in rxpdu_config.rx_pdu.iter() {
         if rxpdu.lower_channel == channel {
-            return Some(rxpdu)
+            return Some(rxpdu);
         }
     }
     None
@@ -191,11 +208,11 @@ pub fn usartif_recover_rx_error(channel: UsartNumber) {
     usart_clear_error_status(channel);
 }
 
-fn usartif_det_check(channel: UsartNumber, pduinfo : *const PduInfoType) -> UsartIf_ReturnType {
+fn usartif_det_check(channel: UsartNumber, pduinfo: *const PduInfoType) -> UsartIf_ReturnType {
     if pduinfo.is_null() {
         //DET reporting for null pointer
         return UsartIf_ReturnType::USARTIF_NOT_OK;
-    }else {
+    } else {
         if unsafe { (*pduinfo).data.is_null() } {
             //DET reporting for null pointer
             return UsartIf_ReturnType::USARTIF_NOT_OK;
@@ -203,36 +220,42 @@ fn usartif_det_check(channel: UsartNumber, pduinfo : *const PduInfoType) -> Usar
         if unsafe { (*pduinfo).length == 0 } {
             //DET reporting for zero length
             return UsartIf_ReturnType::USARTIF_NOT_OK;
-        }
-        else {
+        } else {
             let rxpdu = usartif_get_rxpducfg_from_id(channel);
             if let Some(rxpdu) = rxpdu {
                 if unsafe { (*pduinfo).length as u8 } > rxpdu.rx_pdu_length {
                     //DET reporting for length mismatch
                     return UsartIf_ReturnType::USARTIF_NOT_OK;
-                    }
-                    return UsartIf_ReturnType::USARTIF_OK;
                 }
+                return UsartIf_ReturnType::USARTIF_OK;
             }
-            //DET reporting for invalid PDU ID
-            return UsartIf_ReturnType::USARTIF_NOT_OK;
         }
+        //DET reporting for invalid PDU ID
+        return UsartIf_ReturnType::USARTIF_NOT_OK;
+    }
 }
 
 // Implement the usartif_startofreception function
-pub fn usartif_startofreception(channel: UsartNumber, pduinfo : *const PduInfoType) -> UsartIf_ReturnType {
+pub fn usartif_startofreception(
+    channel: UsartNumber,
+    pduinfo: *const PduInfoType,
+) -> UsartIf_ReturnType {
     let det_check_result = usartif_det_check(channel, pduinfo);
     if det_check_result == UsartIf_ReturnType::USARTIF_OK {
         let rxpdu = usartif_get_rxpducfg_from_id(channel).unwrap();
         let lower_status = usart_get_rx_status(rxpdu.lower_channel);
         let current_status = usartif_get_pdu_status(rxpdu.lower_channel).unwrap();
-        if lower_status == UsartRxStatus::Error || current_status == UsartIf_PduStatus::USARTIF_ERROR {
+        if lower_status == UsartRxStatus::Error
+            || current_status == UsartIf_PduStatus::USARTIF_ERROR
+        {
             usartif_recover_rx_error(rxpdu.lower_channel);
             return UsartIf_ReturnType::USARTIF_NOT_OK;
         }
         let buffer_ptr = unsafe { (*pduinfo).data as *mut u8 };
         let buffer_len = unsafe { (*pduinfo).length as usize };
-        if  current_status == UsartIf_PduStatus::USARTIF_IDLE || current_status == UsartIf_PduStatus::USARTIF_COMPLETED {
+        if current_status == UsartIf_PduStatus::USARTIF_IDLE
+            || current_status == UsartIf_PduStatus::USARTIF_COMPLETED
+        {
             let index = usartif_channel_to_index(rxpdu.lower_channel).unwrap();
             usart_save_rx_buffer(index, buffer_ptr, buffer_len);
             usartif_clear_channel_indication(rxpdu.lower_channel);
@@ -241,7 +264,9 @@ pub fn usartif_startofreception(channel: UsartNumber, pduinfo : *const PduInfoTy
             usartif_set_pdu_status(rxpdu.lower_channel, UsartIf_PduStatus::USARTIF_PENDING);
             usartif_set_channel_active(rxpdu.lower_channel);
             // Start the asynchronous reception
-            let status = usart_start_receive_async(rxpdu.lower_channel, unsafe { (*pduinfo).length as usize });
+            let status = usart_start_receive_async(rxpdu.lower_channel, unsafe {
+                (*pduinfo).length as usize
+            });
             if status == UsartReturnType::USART_OK || status == UsartReturnType::USART_BUSY {
                 usartif_set_pdu_status(rxpdu.lower_channel, UsartIf_PduStatus::USARTIF_BUSY);
                 return UsartIf_ReturnType::USARTIF_OK;
@@ -304,7 +329,7 @@ pub fn usartif_rx_timeout_processing(channel: UsartNumber) {
         }
     }
 }
-fn usartif_crc8_calc(data : &[u8]) -> u8 {
+fn usartif_crc8_calc(data: &[u8]) -> u8 {
     let mut crc: u8 = 0x00;
     for &byte in data {
         crc ^= byte;
@@ -344,9 +369,8 @@ fn usartif_remove_crc_from_buffer(channel: UsartNumber) {
         // Update the index to reflect the removal of CRC bytes
         USART_RX_INDEX[index].store(current_index - 2, Ordering::SeqCst);
     }
-    
 }
-pub fn usartif_rx_processing(channel: UsartNumber){
+pub fn usartif_rx_processing(channel: UsartNumber) {
     let index = usartif_channel_to_index(channel).unwrap();
     // Retrieve the buffer pointer and length for the given channel
     let buffer_ptr = USARTIF_RX_BUFFER_PTR[index].load(Ordering::SeqCst);
@@ -371,8 +395,8 @@ pub fn usartif_rx_processing(channel: UsartNumber){
                 usartif_set_pdu_status(channel, UsartIf_PduStatus::USARTIF_ERROR);
                 return;
             }
-    
-            if byte == b'\r' || byte == b'\n'{
+
+            if byte == b'\r' || byte == b'\n' {
                 let pducfg = usartif_get_rxpducfg_from_id(channel).unwrap();
                 if pducfg.crc {
                     if current_index < 3 {
@@ -380,8 +404,11 @@ pub fn usartif_rx_processing(channel: UsartNumber){
                         usartif_set_pdu_status(channel, UsartIf_PduStatus::USARTIF_ERROR);
                         return;
                     }
-                    let crc_calc = usartif_crc8_calc(&buffer_slice[0..current_index- 2]); // Calculate CRC for the received data excluding the last byte
-                    let crc_received = usartif_pair_ascii_to_hex(buffer_slice[current_index -2], buffer_slice[current_index -1]); // Assuming the last byte is the CRC byte
+                    let crc_calc = usartif_crc8_calc(&buffer_slice[0..current_index - 2]); // Calculate CRC for the received data excluding the last byte
+                    let crc_received = usartif_pair_ascii_to_hex(
+                        buffer_slice[current_index - 2],
+                        buffer_slice[current_index - 1],
+                    ); // Assuming the last byte is the CRC byte
                     if crc_calc != crc_received {
                         // CRC mismatch, set the status to error and return
                         usartif_set_pdu_status(channel, UsartIf_PduStatus::USARTIF_ERROR);

@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 #![allow(non_camel_case_types)]
-use crate::mcal::adc_type::{ADCChannelType};
+use crate::mcal::adc_type::ADCChannelType;
 
 // src/bsw/iohwab/iohwab_type.rs
 // Định nghĩa các loại dữ liệu và cấu trúc cho I/O Hardware Abstraction Layer (IOHWAB)
@@ -17,7 +17,7 @@ pub enum LedColor {
 pub enum LedState {
     On,
     Off,
-    Toggle
+    Toggle,
 }
 
 /* Button */
@@ -28,16 +28,16 @@ pub enum Button {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LedGroup {
-    RedBlue    , // Ví dụ: Nhóm LED 1
+    RedBlue,      // Ví dụ: Nhóm LED 1
     OrangeYellow, // Ví dụ: Nhóm LED 2
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SensorType{
+pub enum SensorType {
     LM35,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SensorStatusType{
+pub enum SensorStatusType {
     SENSOR_IDLE,
     SENSOR_CONVERTING,
     SENSOR_COMPLETE,

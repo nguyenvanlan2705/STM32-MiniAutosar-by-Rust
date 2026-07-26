@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
-use crate::register::gpio_type::{PORT, PIN, Dio_LevelType};
-use crate::register::gpio::{get_port_register};
+use crate::register::gpio::get_port_register;
+use crate::register::gpio_type::{Dio_LevelType, PIN, PORT};
 
 pub fn dio_write(port: PORT, pin: PIN, value: Dio_LevelType) {
     unsafe {
@@ -67,7 +67,6 @@ pub fn dio_read_port(port: PORT) -> u32 {
         let port_register = get_port_register(port);
         core::ptr::read_volatile(&(*port_register).idr)
     }
-
 }
 pub fn dio_read_output_port(port: PORT) -> u32 {
     unsafe {

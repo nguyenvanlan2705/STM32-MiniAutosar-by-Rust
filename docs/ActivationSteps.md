@@ -701,33 +701,40 @@ PB0 connected to 3.3 V -> raw near 4095
 
 LM35 validation is still hardware-pending. Before trusting LM35 values, check common GND, pinout, and Vout with a multimeter.
 
-## 17. Activate SPI1/SPI2 Loopback Draft
+## 17. Activate SPI1/SPI2 for MCP2515
 
-Current SPI draft uses SPI1 as master and SPI2 as slave.
+Current SPI config uses both SPI instances as masters:
 
 Pin mapping:
 
 ```text
-SPI1 master:
+SPI1 master for MCP2515_1:
 PA4 -> software NSS GPIO placeholder
 PA5 -> SPI1_SCK  AF5
 PA6 -> SPI1_MISO AF5
 PA7 -> SPI1_MOSI AF5
 
-SPI2 slave:
-PA12 -> software NSS GPIO placeholder
+SPI2 master for MCP2515_2:
+PB12 -> software NSS GPIO placeholder
 PB13 -> SPI2_SCK  AF5
 PB14 -> SPI2_MISO AF5
 PB15 -> SPI2_MOSI AF5
 ```
 
-Loopback wiring:
+MCP2515 wiring:
 
 ```text
-PA5  -> PB13
-PA7  -> PB15
-PA6  <- PB14
-GND  -> common GND
+PA5  -> MCP2515_1 SCK
+PA7  -> MCP2515_1 SI
+PA6  <- MCP2515_1 SO
+PA4  -> MCP2515_1 CS
+PA8  <- MCP2515_1 INT
+
+PB13 -> MCP2515_2 SCK
+PB15 -> MCP2515_2 SI
+PB14 <- MCP2515_2 SO
+PB12 -> MCP2515_2 CS
+PA9  <- MCP2515_2 INT
 ```
 
 Activation flow:
@@ -737,12 +744,11 @@ Activation flow:
 2. Configure PE3 as GPIO output.
 3. During spi_init(), set PE3 HIGH to deselect the onboard SPI sensor.
 4. Enable SPI1/SPI2 peripheral clocks.
-5. Configure SPI1 as master and SPI2 as slave.
+5. Configure SPI1 and SPI2 as masters.
 6. Configure matching CPOL/CPHA, frame size, bit order, and frame mode.
-7. Configure software NSS for the current loopback draft.
+7. Configure software NSS and use GPIO CS per MCP2515.
 8. Enable SPI peripherals.
-9. Preload SPI2 slave data before SPI1 generates clock.
-10. Call SPI1 master transfer and then read SPI2 received data when RXNE is set.
+9. Use MCP2515 command helpers to read/write registers.
 ```
 
 Important:
@@ -756,44 +762,53 @@ Keeping PE3 high prevents the onboard sensor from driving SPI1 MISO.
 Current status:
 
 ```text
-SPI1 master transfer works.
-SPI2 slave preload/receive works.
+SPI1 master transfer works for MCP2515_1.
+SPI2 master transfer works for MCP2515_2.
 Power-cycle stability improved after moving PE3 HIGH handling into spi_init().
 ```
 
 ## 18. Activate MCP2515 Bring-Up over SPI
 
-Current MCP2515 support is an MCAL external bring-up layer on top of SPI1.
+Current MCP2515 support is an MCAL external bring-up layer used by the CAN driver draft.
 
 Required configuration:
 
 ```text
-SPI1 master configured and initialized
-MCP2515 CS mapped to Dio_ChannelType::Mcp2515Cs
-MCP2515 INT optionally mapped to Dio_ChannelType::mcp2515Int
-MCP2515 oscillator configured as 8 MHz
-MCP2515 baudrate configured as 500 kbps
+SPI1 master configured and initialized for MCP2515_1
+SPI2 master configured and initialized for MCP2515_2
+MCP2515_1 CS mapped to Dio_ChannelType::Mcp2515Cs_1
+MCP2515_2 CS mapped to Dio_ChannelType::Mcp2515Cs_2
+MCP2515_1 INT optionally mapped to Dio_ChannelType::mcp2515Int_1
+MCP2515_2 INT optionally mapped to Dio_ChannelType::mcp2515Int_2
+MCP2515 oscillators configured as 8 MHz
+CAN controller baudrates configured as 500 kbps
 ```
 
 Activation flow:
 
 ```text
-1. Configure Port pins for SPI1 SCK/MISO/MOSI.
-2. Configure MCP2515 CS as a GPIO output.
-3. Configure MCP2515 INT as a GPIO input if interrupt testing is needed.
+1. Configure Port pins for SPI1 and SPI2 SCK/MISO/MOSI.
+2. Configure MCP2515 CS pins as GPIO outputs.
+3. Configure MCP2515 INT pins as GPIO inputs if interrupt testing is needed.
 4. Call port_init().
 5. Call spi_init().
-6. Call mcp2515_init().
-7. Verify CANCTRL/CANSTAT mode bits by reading registers over SPI.
+6. Call can_init(&CAN_CONFIG).
+7. Call can_setcontrollermode(..., CAN_T_START) when runtime should enter Normal mode.
+8. Verify CANCTRL/CANSTAT mode bits by reading registers over SPI.
 ```
 
-Current MCP2515 init flow:
+Current CAN/MCP2515 init flow:
 
 ```text
-CS high
-RESET instruction
-write CNF1/CNF2/CNF3
-set mode NORMAL
+can_init(&CAN_CONFIG)
+    -> reset each MCP2515
+    -> write CNF registers for the configured baudrate
+    -> set MCP2515 configuration mode
+    -> mark CAN controller STOPPED
+
+can_setcontrollermode(controller, CAN_T_START)
+    -> set MCP2515 normal mode
+    -> mark CAN controller STARTED
 ```
 
 Important:
@@ -817,7 +832,7 @@ After reset/config mode: 0x80
 After switching to normal mode: 0x00
 ```
 
-So `CANCTRL = 0x07` after `mcp2515_init()` is acceptable because:
+So `CANCTRL = 0x07` after `CAN_T_START` is acceptable because:
 
 ```text
 0x07 & 0xE0 = 0x00
@@ -825,3 +840,103 @@ So `CANCTRL = 0x07` after `mcp2515_init()` is acceptable because:
 
 The current MCP2515 driver uses SPI byte-level helpers directly.
 This is acceptable for bring-up, but later SPI MCAL should be refined toward AUTOSAR Channel, Job, and Sequence concepts.
+
+## 19. Activate Two-MCP2515 CAN Bring-Up
+
+Current CAN bring-up uses two MCP2515 modules:
+
+```text
+MCP2515_1 -> SPI1 -> CAN controller 0
+MCP2515_2 -> SPI2 -> CAN controller 1
+```
+
+Wiring:
+
+```text
+MCP2515_1 CANH <-> MCP2515_2 CANH
+MCP2515_1 CANL <-> MCP2515_2 CANL
+Common GND is recommended
+```
+
+Activation flow:
+
+```text
+1. Configure Port pins for SPI1/SPI2 SCK, MISO, MOSI, CS, and INT.
+2. Configure SPI1 and SPI2 as masters.
+3. Configure MCP2515 device configs:
+   MCP2515_1 -> SPI1
+   MCP2515_2 -> SPI2
+4. Configure CAN controllers:
+   controller 0 -> MCP2515_1
+   controller 1 -> MCP2515_2
+5. Call scheduler_oneshot_task().
+   This runs spi_init() and can_init(&CAN_CONFIG).
+6. Start both controllers:
+   can_setcontrollermode(0, CAN_T_START)
+   can_setcontrollermode(1, CAN_T_START)
+7. Use Can_Write on HTH 2 to send from MCP2515_2.
+8. Poll MCP2515_1 CANINTF for RX0IF/RX1IF.
+9. Read RXB0D0 or RXB1D0 only after the matching RX flag is set.
+10. Clear only the matching RX flag.
+```
+
+Current 500 kbps timing for 8 MHz MCP2515 modules:
+
+```text
+CNF3 = 0x01
+CNF2 = 0x98
+CNF1 = 0x00
+```
+
+Important CNF write order:
+
+```text
+Write starting at CNF3 = 0x28:
+[0x01, 0x98, 0x00]
+```
+
+Do not write three bytes starting at `CNF1 = 0x2A`, because MCP2515 auto-increments upward and would write into `CANINTE` and `CANINTF`.
+
+Current logic analyzer test flow:
+
+```text
+MCP2515_2 sends:
+ID 0x123
+payload 00 01 02 03 04 05 06 07
+
+MCP2515_1 receives:
+poll CANINTF
+read RXB0D0/RXB1D0
+clear RX0IF/RX1IF
+respond ID 0x321 payload 55
+```
+
+Keep the test main loop minimal while using a logic analyzer.
+Do not read every diagnostic register on every cycle, because each read is another SPI transaction and changes timing.
+
+Use diagnostic reads only when a timeout occurs:
+
+```text
+MCP2 TXB0CTRL
+MCP2 CANINTF
+MCP2 EFLG / TEC / REC
+MCP1 CANINTF
+MCP1 EFLG / TEC / REC
+MCP1/MCP2 CANSTAT & 0xE0
+```
+
+Quick interpretation:
+
+```text
+CANINTF & 0x01 -> RX0IF
+CANINTF & 0x02 -> RX1IF
+CANINTF & 0x04 -> TX0IF
+CANINTF & 0x40 -> MERRF
+CANINTF & 0x80 -> ERRIF
+
+TXB0CTRL & 0x08 -> TXREQ still pending
+CANSTAT & 0xE0 = 0x00 -> NORMAL mode
+```
+
+Current MCP2515 SPI helpers are blocking at byte level.
+Switching to non-blocking SPI should be done later as a transaction-level state machine so CS stays LOW for the full MCP2515 command.

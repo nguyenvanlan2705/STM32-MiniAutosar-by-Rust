@@ -1,9 +1,9 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 #![allow(non_camel_case_types)]
-use crate::register::usart_type::UsartNumber;
 use crate::bsw::common_type::PduIdType;
-use core::sync::atomic::{AtomicU8};
+use crate::register::usart_type::UsartNumber;
+use core::sync::atomic::AtomicU8;
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UsartIf_ReturnType {
@@ -11,10 +11,8 @@ pub enum UsartIf_ReturnType {
     USARTIF_NOT_OK,
 }
 
-
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UsartIf_TxPduType{
+pub struct UsartIf_TxPduType {
     pub tx_pdu_id: PduIdType,
     pub tx_pdu_length: u8,
     pub lower_channel: UsartNumber,
@@ -53,13 +51,13 @@ pub struct UsartIf_RxPduStatusType {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UsartIf_RxPduType{
+pub struct UsartIf_RxPduType {
     pub rx_pdu_id: PduIdType,
     pub rx_pdu_length: u8,
     pub lower_channel: UsartNumber,
-    pub upper_id : PduIdType, 
+    pub upper_id: PduIdType,
     pub rx_timeout: u32,
-    pub crc : bool,
+    pub crc: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 #![allow(non_camel_case_types)]
 
-use crate::register::gpio_type::{PORT, PIN};
+use crate::register::gpio_type::{PIN, PORT};
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StdReturnType {
@@ -20,14 +20,16 @@ pub enum Dio_ChannelType {
     Relay,
     FanEnable,
     OnboardSpiSensorCs,
-    Mcp2515Cs,
-    mcp2515Int,
+    Mcp2515Cs_1,
+    mcp2515Int_1,
+    Mcp2515Cs_2,
+    mcp2515Int_2,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]    
-pub struct Dio_ChannelGroupType{
-    pub port : PORT,
-    pub mask : u16,
-    pub offset : u8,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dio_ChannelGroupType {
+    pub port: PORT,
+    pub mask: u16,
+    pub offset: u8,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Dio_ChannelConfig {
@@ -40,6 +42,6 @@ pub struct Dio_ConfigType {
     pub channels: &'static [Dio_ChannelConfig],
 }
 
-pub struct Dio_GroupConfigType{
+pub struct Dio_GroupConfigType {
     pub groups: &'static [Dio_ChannelGroupType],
 }

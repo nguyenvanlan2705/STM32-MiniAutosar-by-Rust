@@ -1,7 +1,8 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 #![allow(non_camel_case_types)]
-use crate::register::spi_type::{SPINumberType};
+
+use crate::register::spi_type::SPINumberType;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SPIReturnType {
@@ -9,7 +10,7 @@ pub enum SPIReturnType {
     SPI_E_NOT_OK,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SPIMasterStatus{
+pub enum SPIMasterStatus {
     SPI_MASTER_IDLE,
     SPI_MASTER_REQUESTED,
     SPI_MASTER_BUSY,
@@ -19,7 +20,7 @@ pub enum SPIMasterStatus{
     SPI_MASTER_ERROR,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SPISlaveStatus{
+pub enum SPISlaveStatus {
     SPI_SLAVE_IDLE,
     SPI_SLAVE_PRELOADED,
     SPI_SLAVE_BUSY,
@@ -27,7 +28,6 @@ pub enum SPISlaveStatus{
     SPI_SLAVE_OVERRUN,
     SPI_SLAVE_ERROR,
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SPIModeType {
@@ -66,28 +66,28 @@ pub enum SPIBaudRatePrescalerType {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SPIFrameFormatType{
+pub enum SPIFrameFormatType {
     SPI_MSB_FIRST = 0,
     SPI_LSB_FIRST = 1,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SPIFrameModeType{
+pub enum SPIFrameModeType {
     SPI_FRAME_MOTOROLA = 0,
     SPI_FRAME_TI = 1,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SPIMethodeType{
+pub enum SPIMethodeType {
     SPI_POLLING = 0,
     SPI_INTERRUPT = 1,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SPINSSControlType{
+pub enum SPINSSControlType {
     SPI_NSS_HARDWARE = 0,
     SPI_NSS_SOFTWARE = 1,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]  
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SPI_ChannelConfigType {
     pub spi_number: SPINumberType,
     pub mode: SPIModeType,
@@ -102,11 +102,11 @@ pub struct SPI_ChannelConfigType {
     pub methode: SPIMethodeType,
 }
 
-pub struct SPI_ConfigType {
+pub struct SPI_InternalConfigType {
     pub channels: &'static [SPI_ChannelConfigType],
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)] 
-pub struct SPIMasterStatusChannelType{
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SPIMasterStatusChannelType {
     pub spi_number: SPINumberType,
     pub status_index: usize,
 }
@@ -114,7 +114,7 @@ pub struct SPIMasterStatusChannelConfig {
     pub channels: &'static [SPIMasterStatusChannelType],
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SPISlaveStatusChannelType{
+pub struct SPISlaveStatusChannelType {
     pub spi_number: SPINumberType,
     pub status_index: usize,
 }

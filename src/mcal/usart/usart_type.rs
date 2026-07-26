@@ -1,11 +1,11 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 #![allow(non_camel_case_types)]
-use crate::register::usart_type::UsartNumber;
 use crate::register::nvic_type::IRQn;
+use crate::register::usart_type::UsartNumber;
 
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]    
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsartRxStatus {
     Idle,
     Busy,
@@ -13,7 +13,7 @@ pub enum UsartRxStatus {
 }
 
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]    
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsartTxStatus {
     Idle,
     Busy,
@@ -22,7 +22,7 @@ pub enum UsartTxStatus {
 }
 
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]    
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsartReturnType {
     USART_OK,
     USART_BUSY,
@@ -30,7 +30,7 @@ pub enum UsartReturnType {
 }
 
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]    
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsartParityType {
     None,
     Even,
@@ -38,21 +38,20 @@ pub enum UsartParityType {
 }
 
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]  
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsartTxRxMode {
     POLLING,
     INTERRUPT,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Usart_ChannelConfigType  {
+pub struct Usart_ChannelConfigType {
     pub usart_number: UsartNumber,
     pub baud_rate: u32,
     pub parity: UsartParityType,
-    pub mode : UsartTxRxMode,
+    pub mode: UsartTxRxMode,
     pub irq_line: IRQn,
 }
 pub struct Usart_ConfigType {
     pub channels: &'static [Usart_ChannelConfigType],
 }
-

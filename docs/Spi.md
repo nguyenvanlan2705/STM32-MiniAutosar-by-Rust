@@ -1,36 +1,58 @@
 # SPI Draft
 
-SPI is the next peripheral draft after USART and ADC.
+SPI is the current transport used to bring up two external MCP2515 CAN controllers.
 
-The current hardware test uses two SPI instances on the same STM32F411 Discovery board:
+The earlier hardware test used SPI1 master and SPI2 slave loopback.
+The current CAN bring-up uses two SPI instances as masters:
 
 ```text
-SPI1 = master
-SPI2 = slave
+SPI1 = master for MCP2515_1
+SPI2 = master for MCP2515_2
 ```
 
 ## Files
 
 ```text
-src/register/type/spi_type.rs  SPI register block and SPI instance type
-src/register/src/spi.rs        low-level SPI register access
-src/mcal/type/spi_type.rs      MCAL SPI config and enum types
-src/mcal/cfg/spi_cfg.rs        generated-style SPI channel config
-src/mcal/src/spi.rs            MCAL SPI init and basic polling APIs
+src/register/type/spi_type.rs       SPI register block and SPI instance type
+src/register/src/spi.rs             low-level SPI register access
+src/mcal/spi/spi_type.rs            AUTOSAR-like SPI public config and enum types
+src/mcal/spi/spi.rs                 AUTOSAR-like SPI public API draft
+src/mcal/spi/spi_internal.rs        internal polling byte/state helpers
+src/mcal/spi/spi_internal_type.rs   internal SPI helper types
+src/mcal/cfg/spi_cfg.rs             generated-style SPI config and runtime tables
 ```
 
 ## AUTOSAR Alignment Note
 
-The current SPI implementation is intentionally still a direct byte-level MCAL bring-up driver.
-It is good enough for:
+The SPI implementation now has two layers:
 
 ```text
-SPI1/SPI2 loopback testing
-MCP2515 register read/write bring-up
-logic analyzer validation
+Public AUTOSAR-like API:
+    Spi_Init()
+    Spi_SetupEB()
+    Spi_WriteIB()
+    Spi_ReadIB()
+    Spi_SyncTransmit()
+    Spi_GetStatus()
+
+Internal bring-up helpers:
+    spi_master_transfer_byte()
+    spi_master_start_to_transfer()
+    spi_master_receive_byte()
+    spi_slave_start_to_preload()
+    spi_slave_receive_byte()
 ```
 
-It is not yet an AUTOSAR-style SPI MCAL implementation.
+The byte-level helper path is kept because it is hardware-tested and still used by the MCP2515 bring-up code.
+The public SPI API is now moving toward AUTOSAR Channel, Job, Sequence, IB, and EB concepts.
+
+Current decision:
+
+```text
+Keep the proven byte-level SPI functions as internal helpers.
+Expose new development through AUTOSAR-like public APIs.
+Do not route MCP2515 through the new sequence API until the sync path is stable on hardware.
+```
 
 AUTOSAR SPI introduces these main concepts:
 
@@ -40,7 +62,7 @@ Job      -> one chip-select controlled transfer using one or more channels
 Sequence -> ordered group of jobs submitted to the SPI driver
 ```
 
-The current project still uses instance-level APIs such as:
+The internal helper layer still contains instance-level APIs such as:
 
 ```rust
 spi_master_transfer_byte()
@@ -50,11 +72,14 @@ spi_slave_start_to_preload()
 spi_slave_receive_byte()
 ```
 
-Those APIs are useful for learning and board bring-up, but later they should become lower-level building blocks under an AUTOSAR-like API surface:
+Those APIs are useful for learning and board bring-up, but should not be the final public SPI API surface.
+The public API draft currently includes:
 
 ```text
 Spi_Init()
 Spi_SetupEB()
+Spi_WriteIB()
+Spi_ReadIB()
 Spi_SyncTransmit(sequence)
 Spi_AsyncTransmit(sequence)
 Spi_MainFunction_Handling()
@@ -62,11 +87,29 @@ Spi_GetJobResult()
 Spi_GetSequenceResult()
 ```
 
-For now, MCP2515 uses the byte-level SPI helper directly. This keeps the CAN controller bring-up simple before adding the full SPI job/sequence abstraction.
+For now, MCP2515 uses the byte-level SPI helper directly. This keeps CAN controller bring-up separate from the SPI API refactor.
+
+Recommended source split:
+
+```text
+src/mcal/spi/spi.rs                 public AUTOSAR-like SPI API
+src/mcal/spi/spi_type.rs            public AUTOSAR-like SPI types
+src/mcal/spi/spi_internal.rs        internal polling/state-machine helpers
+src/mcal/spi/spi_internal_type.rs   internal helper types
+src/register/src/spi.rs             register-level SPI access
+```
+
+If the project keeps one file during learning, still keep the distinction clear in comments/sections:
+
+```text
+Public API
+Internal helpers
+Register access belongs outside MCAL
+```
 
 ## Current Pin Mapping
 
-SPI1 master:
+SPI1 master for MCP2515_1:
 
 ```text
 PA4 -> SPI1 software NSS GPIO placeholder
@@ -75,22 +118,32 @@ PA6 -> SPI1_MISO AF5
 PA7 -> SPI1_MOSI AF5
 ```
 
-SPI2 slave:
+SPI2 master for MCP2515_2:
 
 ```text
-PA12 -> SPI2 software NSS GPIO placeholder
+PB12 -> SPI2 software NSS GPIO placeholder
 PB13 -> SPI2_SCK  AF5
 PB14 -> SPI2_MISO AF5
 PB15 -> SPI2_MOSI AF5
 ```
 
-Current loopback wiring:
+Current MCP2515 wiring:
 
 ```text
-SPI1 PA5 SCK   -> SPI2 PB13 SCK
-SPI1 PA7 MOSI  -> SPI2 PB15 MOSI
-SPI1 PA6 MISO  <- SPI2 PB14 MISO
-GND            -> common ground
+SPI1 PA5  -> MCP2515_1 SCK
+SPI1 PA7  -> MCP2515_1 SI
+SPI1 PA6  <- MCP2515_1 SO
+PA4       -> MCP2515_1 CS
+PA8       <- MCP2515_1 INT
+
+SPI2 PB13 -> MCP2515_2 SCK
+SPI2 PB15 -> MCP2515_2 SI
+SPI2 PB14 <- MCP2515_2 SO
+PB12      -> MCP2515_2 CS
+PA9       <- MCP2515_2 INT
+
+CANH/CANL connect between the two MCP2515/TJA1050 modules.
+Common GND is recommended.
 ```
 
 ## Board-Specific SPI1 Note
@@ -112,7 +165,7 @@ and maps it to:
 PE3
 ```
 
-`spi_init()` now sets this channel high before enabling the configured SPI channels:
+`Spi_Init()` sets this channel high before enabling the configured SPI hardware units:
 
 ```rust
 dio_writechannel(Dio_ChannelType::OnboardSpiSensorCs, Dio_LevelType::HIGH);
@@ -127,12 +180,14 @@ main()
     |
     +-- port_init()
     |
-    +-- spi_init()
+    +-- Spi_Init(&SPI_CONFIG)
             |
             +-- set PE3 high to deselect onboard SPI sensor
-            +-- iterate SPI_CONFIG.channels
+            +-- set MCP2515_1 and MCP2515_2 CS high
+            +-- store SPI_CONFIG_PTR
+            +-- iterate SPI_CONFIG.hw_unit_configs
             +-- enable SPI peripheral clock
-            +-- configure master/slave mode
+            +-- configure master mode
             +-- configure baud rate prescaler
             +-- configure 8-bit/16-bit frame format
             +-- configure MSB/LSB first
@@ -140,9 +195,67 @@ main()
             +-- configure software/hardware NSS mode
             +-- enable or disable SPI interrupt
             +-- enable SPI peripheral
+            +-- initialize channel/job/sequence results
+            +-- set SPI global status to IDLE
 ```
 
-## Current Test Flow
+## Current AUTOSAR-Like SPI Config
+
+The current generated-style config models:
+
+```text
+Hardware units:
+    SPI1 master
+    SPI2 master
+
+Channels:
+    SPI1_CHANNEL_CMD   IB, length 1
+    SPI1_CHANNEL_ADDR  IB, length 1
+    SPI1_CHANNEL_DATA  IB, length 8
+    SPI2_CHANNEL_CMD   EB, length 1
+    SPI2_CHANNEL_ADDR  EB, length 1
+    SPI2_CHANNEL_DATA  EB, length 8
+
+Jobs:
+    SPI_JOB_0 -> SPI1 channels, CS Mcp2515Cs_1 active LOW
+    SPI_JOB_1 -> SPI2 channels, CS Mcp2515Cs_2 active LOW
+
+Sequence:
+    SPI_SEQUENCE_0 -> SPI_JOB_0, then SPI_JOB_1
+```
+
+`IB` channels use MCAL-owned internal buffers:
+
+```text
+Spi_WriteIB(channel, tx_data)
+Spi_SyncTransmit(sequence)
+Spi_ReadIB(channel, rx_data)
+```
+
+`EB` channels store application-provided source/destination pointers:
+
+```text
+Spi_SetupEB(channel, src_ptr, dest_ptr, length)
+Spi_SyncTransmit(sequence)
+```
+
+`Spi_SyncTransmit()` is currently synchronous and polling-backed.
+It uses the known-good `spi_master_transfer_byte()` helper internally.
+
+Current error-handling rule:
+
+```text
+Before BUSY:
+    return SPI_E_NOT_OK without changing runtime state
+
+After BUSY but before CS active:
+    mark sequence/job failed as applicable, set global status back to IDLE
+
+After CS active:
+    deassert CS, mark channel/job/sequence failed, set global status back to IDLE
+```
+
+## Older SPI Loopback Test Flow
 
 ```text
 SPI2 slave preload byte 0xAA
@@ -177,37 +290,41 @@ read slave RX data
 
 ## Current MCP2515 Bring-Up Flow
 
-MCP2515 is modeled as an external MCAL component and currently uses SPI1 plus a GPIO-controlled chip select:
+MCP2515 is modeled as an external MCAL component and currently uses two GPIO-controlled chip selects:
 
 ```text
-MCP2515 CS  -> Dio_ChannelType::Mcp2515Cs
-MCP2515 INT -> optional Dio_ChannelType::mcp2515Int
-MCP2515 SPI -> SPINumberType::SPI1
+MCP2515_1 CS  -> Dio_ChannelType::Mcp2515Cs_1
+MCP2515_1 INT -> optional Dio_ChannelType::mcp2515Int_1
+MCP2515_1 SPI -> SPINumberType::SPI1
+
+MCP2515_2 CS  -> Dio_ChannelType::Mcp2515Cs_2
+MCP2515_2 INT -> optional Dio_ChannelType::mcp2515Int_2
+MCP2515_2 SPI -> SPINumberType::SPI2
 ```
 
-Current MCP2515 init flow:
+Current MCP2515 init is owned by `can_init(&CAN_CONFIG)`:
 
 ```text
-mcp2515_init()
-    |
-    +-- set CS high
-    +-- send RESET instruction
-    +-- write CNF1/CNF2/CNF3 for configured baudrate
-    +-- set MCP2515 mode to NORMAL
+for each configured CAN controller:
+    reset MCP2515
+    write MCP2515 CNF registers for baudrate
+    set MCP2515 to CONFIGURATION mode
+    mark CAN controller STOPPED
 ```
 
-Because init ends in NORMAL mode, reading `CANCTRL` after `mcp2515_init()` can return a value such as `0x07`.
-That is valid because:
+`main.rs` switches controllers to NORMAL mode with:
 
 ```text
-0x07 & 0xE0 = 0x00 -> NORMAL mode bits
+can_setcontrollermode(controller_id, CAN_T_START)
 ```
 
-To verify reset/configuration mode, read `CANCTRL` or `CANSTAT` immediately after reset and before switching to NORMAL:
+To verify mode, read `CANCTRL` or `CANSTAT`:
 
 ```text
-CANCTRL & 0xE0 should be 0x80 after reset/config mode
-CANSTAT & 0xE0 should be 0x80 after reset/config mode
+CANCTRL & 0xE0 should be 0x80 in configuration mode
+CANSTAT & 0xE0 should be 0x80 in configuration mode
+CANCTRL & 0xE0 should be 0x00 in normal mode
+CANSTAT & 0xE0 should be 0x00 in normal mode
 ```
 
 `READ_STATUS` instruction `0xA0` is not the same as reading the `CANSTAT` register.
@@ -239,19 +356,21 @@ Do not trust the first frame after reset until the slave has been preloaded and 
 ## Current Status
 
 ```text
-SPI1 master polling transfer works in hardware testing.
-SPI2 slave polling preload/receive works in hardware testing.
-MOSI and MISO are visible on the logic analyzer.
+SPI1 and SPI2 are configured as polling masters.
+MCP2515_1 and MCP2515_2 register access works through SPI byte-level commands.
+MOSI/MISO/SCK/CS are visible on the logic analyzer.
 Power-cycle instability was improved by deselecting the onboard SPI sensor through PE3.
-MCP2515 SPI register access is in bring-up and can read CANCTRL/READ_STATUS.
+The byte-level SPI path is considered hardware-proven enough to use as the base for a SPI AUTOSAR refactor.
+AUTOSAR-like `Spi_Init`, `Spi_SetupEB`, `Spi_WriteIB`, `Spi_ReadIB`, and `Spi_SyncTransmit` now exist as the public SPI API draft.
+MCP2515 CAN frame bring-up is paused because the remaining failure is on the CAN physical/ACK side.
 ```
 
 ## Next Work
 
 ```text
-Keep byte-level polling helpers as bring-up/test APIs.
-Add normal register-read helper for MCP2515 CANSTAT.
-Add a small delay after MCP2515 reset before writing CNF registers.
-Decide whether MCP2515 init should stop in CONFIGURATION mode during bring-up or switch to NORMAL for runtime.
-Later refactor SPI MCAL toward AUTOSAR Channel/Job/Sequence concepts.
+Hardware-test `Spi_SyncTransmit()` with both IB and EB channels.
+Make job and sequence result getters public when the upper layer starts using them.
+Call job/sequence notification callbacks after the sync result policy is finalized.
+Move async/non-blocking behavior later into Spi_AsyncTransmit() and Spi_MainFunction_Handling().
+Only after the SPI API is stable, reconnect MCP2515 through transaction/job/sequence style SPI calls.
 ```
