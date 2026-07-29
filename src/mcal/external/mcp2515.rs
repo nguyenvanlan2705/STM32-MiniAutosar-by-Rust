@@ -291,20 +291,20 @@ pub fn mcp2515_read(
             config.spi_channel,
             MCP2515Instruction::READ as u8,
             &mut dummy,
-        ) != crate::mcal::spi_type::SPIReturnType::SPI_E_OK
+        ) != crate::mcal::spi_type::Spi_ReturnType::SPI_E_OK
         {
             mcp2515_deselect(config);
             return MCP2515ReturnType::MCP2515_E_NOT_OK;
         }
         if spi_master_transfer_byte(config.spi_channel, address, &mut dummy)
-            != crate::mcal::spi_type::SPIReturnType::SPI_E_OK
+            != crate::mcal::spi_type::Spi_ReturnType::SPI_E_OK
         {
             mcp2515_deselect(config);
             return MCP2515ReturnType::MCP2515_E_NOT_OK;
         }
         for byte in buffer.iter_mut() {
             if spi_master_transfer_byte(config.spi_channel, 0x00, byte)
-                != crate::mcal::spi_type::SPIReturnType::SPI_E_OK
+                != crate::mcal::spi_type::Spi_ReturnType::SPI_E_OK
             {
                 mcp2515_deselect(config);
                 return MCP2515ReturnType::MCP2515_E_NOT_OK;
@@ -333,14 +333,14 @@ pub fn mcp2515_read_rx_buffer(
         let mut dummy = 0xff;
         dio_writechannel(config.cs_channel, Dio_LevelType::LOW);
         if spi_master_transfer_byte(config.spi_channel, instruction, &mut dummy)
-            != crate::mcal::spi_type::SPIReturnType::SPI_E_OK
+            != crate::mcal::spi_type::Spi_ReturnType::SPI_E_OK
         {
             mcp2515_deselect(config);
             return MCP2515ReturnType::MCP2515_E_NOT_OK;
         }
         for byte in buffer.iter_mut() {
             if spi_master_transfer_byte(config.spi_channel, 0x00, byte)
-                != crate::mcal::spi_type::SPIReturnType::SPI_E_OK
+                != crate::mcal::spi_type::Spi_ReturnType::SPI_E_OK
             {
                 mcp2515_deselect(config);
                 return MCP2515ReturnType::MCP2515_E_NOT_OK;

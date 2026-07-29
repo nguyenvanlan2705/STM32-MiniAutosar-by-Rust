@@ -153,3 +153,35 @@ pub struct Spi_ConfigType {
     pub hw_unit_configs: &'static [Spi_HwUnitConfig],
     pub general_config: Spi_GeneralConfigType,
 }
+
+#[derive(Debug, Clone, Copy)]
+pub struct Spi_HwUnitStateType {
+    pub status: Spi_StatusType,
+    pub current_channel: Option<Spi_ChannelType>,
+    pub current_job: Option<Spi_JobType>,
+    pub current_sequence: Option<Spi_SequenceType>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Spi_AsyncByteState {
+    SPI_BYTE_IDLE,
+    SPI_BYTE_STARTED,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct Spi_AsyncRuntime {
+    pub active_sequence: Option<Spi_SequenceType>,
+    pub job_index: usize,
+    pub channel_index: usize,
+    pub byte_index: usize,
+    pub byte_state: Spi_AsyncByteState,
+    pub rx_byte: u8,
+    pub move_counter: u16,
+    pub move_counter_limit: u16,
+    pub wait_counter: u16,
+    pub wait_counter_limit: u16,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Spi_SequenceQueueNode {
+    pub sequence_id: Spi_SequenceType,
+}

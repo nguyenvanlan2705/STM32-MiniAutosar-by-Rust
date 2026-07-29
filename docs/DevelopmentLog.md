@@ -996,6 +996,65 @@ If an error happens after BUSY, mark the active runtime result failed and return
 If an error happens after CS is active, deassert CS before returning SPI_E_NOT_OK.
 ```
 
+## Phase 25 - SPI AsyncTransmit/MainFunction Base
+
+Implemented the first non-blocking AUTOSAR-like SPI async path:
+
+```text
+Spi_ASyncTransmit(sequence)
+    +-- validate sequence
+    +-- enqueue sequence
+    +-- set sequence PENDING
+    +-- set referenced jobs QUEUED
+    +-- return immediately
+
+Spi_MainFunction_Handling()
+    +-- activate queued sequence
+    +-- start one job and assert CS
+    +-- start or poll one byte per call
+    +-- save RX into EB/IB storage
+    +-- advance byte, channel, job, and sequence indexes
+    +-- deassert CS when a job completes
+    +-- mark channel/job/sequence OK or FAILED
+    +-- remove completed sequence from queue
+```
+
+The long sync/async functions were split into smaller helpers:
+
+```text
+Sync helpers:
+    Spi_SyncTransmitEBChannel
+    Spi_SyncTransmitIBChannel
+    Spi_SyncTransmitChannel
+
+Async helpers:
+    Spi_StartNextAsyncSequence
+    Spi_StartAsyncJobIfQueued
+    Spi_StartAsyncByte
+    Spi_PollAsyncByte
+    Spi_FinishAsyncChannelIfDone
+    Spi_FinishAsyncJob
+    Spi_FinishAsyncSequence
+```
+
+Hardware checkpoint:
+
+```text
+main.rs currently tests SPI2 EB async transmit through SPI_SEQUENCE_2.
+Spi_ASyncTransmit(SPI_SEQUENCE_2) works.
+Spi_MainFunction_Handling() progresses the transfer without blocking in a wait loop.
+Logic analyzer confirms the async SPI2 EB transfer flow.
+With delay(100000), the current observed timing is around 1.5 ms per byte.
+```
+
+Deferred SPI work:
+
+```text
+Interruptible sequence support is not implemented yet.
+Priority/preemption should only be evaluated between completed jobs after CS is deasserted.
+No preemption should happen in the middle of a channel, byte, or active job transaction.
+```
+
 ## Current Status
 
 Completed/mostly completed:
@@ -1070,7 +1129,8 @@ Completed/mostly completed:
 - IoIf RX PDU `0x101` routes ADC sensor latest-value reads to IoHwAb Sensor.
 - Temperature app draft reads ADC raw data through IoIf and converts it using `raw * 3.3 / 4095.0 * 100.0`.
 - SPI register/MCAL polling draft exists and currently configures SPI1 and SPI2 as masters for two MCP2515 modules.
-- SPI public API now has AUTOSAR-like `Spi_Init`, `Spi_SetupEB`, `Spi_WriteIB`, `Spi_ReadIB`, and `Spi_SyncTransmit` draft support.
+- SPI public API now has AUTOSAR-like `Spi_Init`, `Spi_SetupEB`, `Spi_WriteIB`, `Spi_ReadIB`, `Spi_SyncTransmit`, `Spi_ASyncTransmit`, and `Spi_MainFunction_Handling` draft support.
+- SPI2 EB async transmit through `SPI_SEQUENCE_2` has been hardware-tested successfully.
 - SPI source layout is grouped under `src/mcal/spi`, with byte-level helper functions kept in `spi_internal.rs`.
 - The older SPI1 master / SPI2 slave loopback path was hardware-tested, and PE3 is still forced high from `spi_init()` to keep the onboard SPI sensor deselected.
 - MCP2515 external CAN controller bring-up exists under MCAL external and currently uses SPI byte-level polling helpers.
@@ -1080,7 +1140,7 @@ Completed/mostly completed:
 - MCP2515 can be reset, configured for 500 kbps with an 8 MHz oscillator, switched to NORMAL mode, and read through SPI register commands.
 - MCAL CAN driver draft can load a CAN PDU through a configured HTH by writing MCP2515 TX header/data and issuing RTS.
 - MCP2515 CAN frame exchange is paused because MCP2515_1 reports TXERR/TXREQ and TEC increase after RTS, while MCP2515_2 does not see RX flags.
-- `main.rs` is currently a CAN/MCP2515 debug loop, not the normal scheduler application loop.
+- `main.rs` is currently a SPI2 EB async test loop, not the normal scheduler application loop.
 - Port config supports alternate-function selection for PA2/PA3 USART2 AF7
 - `main.rs` now runs the app through `scheduler_mainfunction()` instead of directly executing the LED/button demo
 - `main.rs` now initializes Mcu through `mcu_init()` instead of calling HSI enable directly
@@ -1104,35 +1164,25 @@ Scheduler 500 ms runnable -> LED toggle demo
 Scheduler 1000 ms runnable -> UsartIf TX PDU 0 -> USART2 TX interrupt demo
 Scheduler 5 ms runnable -> UsartIf RX StartOfReception + RX processing over MCAL USART RX ring buffer + CRC frame validation
 Temperature app -> IoIf RX PDU 0x101 -> IoHwAb Sensor latest cached ADC value
-SPI test loop -> SPI2 preload 0xAA -> SPI1 transfers 0x55 -> SPI1 receives MISO, SPI2 receives MOSI
-MCP2515 init -> SPI1 byte-level commands -> MCP2515 reset/CNF/mode/read-status/register read
+SPI async test loop -> Spi_ASyncTransmit(SPI_SEQUENCE_2) -> Spi_MainFunction_Handling progresses SPI2 EB bytes
+MCP2515 bring-up is parked while SPI async/interruptible concepts are refined
 Normal LED writes -> IoIf TX PDU 0x200..0x203
 Grouped LED writes -> IoIf TX group PDU 0x300..0x301
 ```
 
-Current checked-in `main.rs` CAN bring-up flow:
+Current checked-in `main.rs` SPI async test flow:
 
 ```text
 main -> scheduler_oneshot_task()
 main -> request APP_GPIO FULL_COMMUNICATION
-main -> configure MCP2515 RXB0 accept-all for the bring-up test
-main -> start CAN controller 0 and 1
+main -> setup SPI2 EB buffers for CMD/ADDR/DATA
 main loop:
-    if request_pending is false:
-        clear MCP2515_1 RX flags
-        Can_Write HTH 2, ID 0x123, payload 00..07
-        mark request_pending true when write accepted
-    read MCP2515_1 CANINTF
-    if RX0IF/RX1IF:
-        read RXB0D0/RXB1D0
-        clear matching RX flag
-        if payload matches:
-            Can_Write HTH 0, ID 0x321, payload 55
-            mark request_pending false
-    if pending timeout:
-        abort MCP2515_2 TXB0
-        clear MCP2515_1 RX flags
-        mark request_pending false
+    if async_started is false:
+        Spi_SetupEB(SPI2 CMD/ADDR/DATA)
+        Spi_ASyncTransmit(SPI_SEQUENCE_2)
+    Spi_MainFunction_Handling()
+    poll sequence/job/channel/global results for debugger and logic analyzer checkpoints
+    restart after OK or FAILED
 ```
 
 Scaffolded or drafted but not yet active in the main flow:
@@ -1141,7 +1191,7 @@ Scaffolded or drafted but not yet active in the main flow:
 - `src/rte`
 - UsartIf queue/buffer refinement and future PduR connection
 - MCAL placeholders for CAN/GPT/PWM/WDG
-- SPI is now active as a direct MCAL polling MCP2515 transport, and the first AUTOSAR-like Channel/Job/Sequence sync transmit draft exists.
+- SPI is now active as a direct MCAL polling MCP2515 transport, and AUTOSAR-like Channel/Job/Sequence sync and async transmit drafts exist.
 - CAN frame transmit exists as a draft `can_write()` path over MCP2515. CAN receive is still handled directly in the test `main.rs` and has not yet been moved into `Can_MainFunction_Read`.
 - LM35 hardware validation is pending stable sensor hardware or multimeter confirmation
 
@@ -1154,7 +1204,7 @@ Next recommended work:
 5. Refine USART RX framing beyond the current delimiter + CRC8 text test, for example SOF, length field, escape handling, or future PduR routing.
 6. Rename old blocking ADC helpers to make them clearly test-only, or remove them after the non-blocking ADC sensor path is stable.
 7. Add an ADC ownership rule before configuring multiple ADC sensors.
-8. Hardware-test `Spi_SyncTransmit` with both IB and EB channels.
+8. Implement `interruptible` sequence support after the async base checkpoint.
 9. Keep current SPI byte helpers as internal bring-up helpers until MCP2515 is safely migrated.
 10. Continue ADC AUTOSAR-style API cleanup after SPI public API shape is stable.
 11. Keep MCP2515/CAN physical debugging parked until STM32F407/native CAN hardware or a more reliable CAN physical setup is available.

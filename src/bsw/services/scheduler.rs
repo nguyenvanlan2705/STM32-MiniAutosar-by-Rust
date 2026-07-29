@@ -17,8 +17,7 @@ use crate::bsw::usartif::usartif_rx::{
 use crate::bsw::usartif::usartif_tx::usartif_transmit;
 use crate::bsw::usartif::usartif_type::{UsartIf_PduStatus, UsartIf_ReturnType};
 use crate::mcal::adc::adc_init;
-use crate::mcal::can::can_init;
-use crate::mcal::cfg::can_cfg::CAN_CONFIG;
+use crate::mcal::cfg::spi_cfg::SPI_CONFIG;
 use crate::mcal::exti::exti_init;
 use crate::mcal::mcu::mcu_get_system_tick_count;
 use crate::mcal::mcu::{mcu_init, mcu_init_systick_1ms};
@@ -140,8 +139,7 @@ pub fn scheduler_oneshot_task() {
     comm_init();
     usart_init();
     adc_init();
-    Spi_Init(&crate::mcal::cfg::spi_cfg::SPI_CONFIG);
-    can_init(&CAN_CONFIG);
+    Spi_Init(&SPI_CONFIG);
 }
 pub fn scheduler_mainfunction() {
     for index in 0..SCHEDULER_TASKS_TABLE.tasks.len() {

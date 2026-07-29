@@ -81,7 +81,7 @@ Spi_SetupEB()
 Spi_WriteIB()
 Spi_ReadIB()
 Spi_SyncTransmit(sequence)
-Spi_AsyncTransmit(sequence)
+Spi_ASyncTransmit(sequence)
 Spi_MainFunction_Handling()
 Spi_GetJobResult()
 Spi_GetSequenceResult()
@@ -239,8 +239,25 @@ Spi_SetupEB(channel, src_ptr, dest_ptr, length)
 Spi_SyncTransmit(sequence)
 ```
 
-`Spi_SyncTransmit()` is currently synchronous and polling-backed.
-It uses the known-good `spi_master_transfer_byte()` helper internally.
+`Spi_SyncTransmit()` is synchronous and polling-backed.
+It uses the known-good blocking `spi_master_transfer_byte()` helper internally.
+
+`Spi_ASyncTransmit()` is non-blocking at API level.
+It queues a sequence and returns. `Spi_MainFunction_Handling()` advances the active sequence as a state machine:
+
+```text
+queue sequence
+activate sequence
+start job and assert CS
+start one byte
+poll byte completion
+save RX into EB/IB buffer
+advance byte/channel/job/sequence
+deassert CS when job completes
+remove sequence from queue when sequence completes
+```
+
+The current async backend still uses polling register checks internally, but it does not block the scheduler in a wait loop.
 
 Current error-handling rule:
 
@@ -361,16 +378,17 @@ MCP2515_1 and MCP2515_2 register access works through SPI byte-level commands.
 MOSI/MISO/SCK/CS are visible on the logic analyzer.
 Power-cycle instability was improved by deselecting the onboard SPI sensor through PE3.
 The byte-level SPI path is considered hardware-proven enough to use as the base for a SPI AUTOSAR refactor.
-AUTOSAR-like `Spi_Init`, `Spi_SetupEB`, `Spi_WriteIB`, `Spi_ReadIB`, and `Spi_SyncTransmit` now exist as the public SPI API draft.
+AUTOSAR-like `Spi_Init`, `Spi_SetupEB`, `Spi_WriteIB`, `Spi_ReadIB`, `Spi_SyncTransmit`, `Spi_ASyncTransmit`, and `Spi_MainFunction_Handling` now exist as the public SPI API draft.
+`Spi_ASyncTransmit(SPI_SEQUENCE_2)` with SPI2 EB channels has been hardware-tested successfully.
+The current test loop uses `delay(100000)`, observed around 1.5 ms per byte in the current board/test setup.
 MCP2515 CAN frame bring-up is paused because the remaining failure is on the CAN physical/ACK side.
 ```
 
 ## Next Work
 
 ```text
-Hardware-test `Spi_SyncTransmit()` with both IB and EB channels.
-Make job and sequence result getters public when the upper layer starts using them.
-Call job/sequence notification callbacks after the sync result policy is finalized.
-Move async/non-blocking behavior later into Spi_AsyncTransmit() and Spi_MainFunction_Handling().
+Keep the SPI2 EB async test as the current checkpoint.
+Add interruptible sequence support after the async base remains stable.
+Implement sequence priority/preemption only between completed jobs, never during an active CS transaction.
 Only after the SPI API is stable, reconnect MCP2515 through transaction/job/sequence style SPI calls.
 ```

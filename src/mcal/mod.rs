@@ -39,6 +39,7 @@ pub mod mcu_type {
 
 pub mod spi_type {
     pub use super::spi::spi_internal_type::*;
+    pub use super::spi::spi_type::*;
 }
 
 pub mod usart_type {

@@ -10,7 +10,7 @@ The active demo currently covers:
 - Register-level RCC, GPIO, SYSCFG, EXTI, and NVIC access.
 - MCAL-style `Mcu`, `Port`, `Dio`, and `Exti` modules.
 - MCAL-style `Adc` basic polling/non-blocking split for ADC1.
-- MCAL-style `Spi` polling draft with AUTOSAR-like Channel/Job/Sequence sync transmit support; current MCP2515 bring-up still uses SPI1 and SPI2 byte helpers as masters.
+- MCAL-style `Spi` polling draft with AUTOSAR-like Channel/Job/Sequence sync and async transmit support; current MCP2515 bring-up still uses SPI1 and SPI2 byte helpers as masters.
 - MCAL-style `Can` draft over two external MCP2515 controllers.
 - Register-level clock and SysTick draft.
 - Register files are grouped into `src/register/type`, `src/register/src`, and `src/register/cfg`.
@@ -31,7 +31,7 @@ The active demo currently covers:
   - `AtomicU8` for small status/count tables.
   - `AtomicUsize` for stored callback addresses in the EXTI callback table.
 - `scheduler_oneshot_task()` initializes the platform services and MCAL drivers.
-- `main.rs` is currently a dedicated MCP2515/CAN bring-up loop for logic analyzer testing.
+- `main.rs` is currently a dedicated SPI2 EB async transmit test loop for logic analyzer testing.
 - `target/` build output ignored through `.gitignore`.
 
 The current check command passes:
@@ -84,15 +84,15 @@ PB0 -> 3.3V  raw near 4095
 LM35 module validation pending until stable hardware/multimeter check
 ```
 
-Current MCP2515/CAN checkpoint:
+Current SPI async checkpoint:
 
 ```text
-MCP2515_1 -> SPI1 master, CS PA4, INT PA8
-MCP2515_2 -> SPI2 master, CS PB12, INT PA9
-Both MCP2515 modules use 8 MHz crystals and 500 kbps CAN timing.
-MCP2515_2 sends ID 0x123 with payload 00 01 02 03 04 05 06 07.
-MCP2515_1 polls CANINTF, reads RXB0/RXB1 data, and responds with ID 0x321 payload 55 when the request payload matches.
-The main loop keeps SPI traffic low for logic analyzer inspection.
+SPI2 master -> EB channels CMD/ADDR/DATA
+Sequence 2 -> Job 1 -> SPI2 EB channels
+Spi_ASyncTransmit(SPI_SEQUENCE_2) enqueues the sequence.
+Spi_MainFunction_Handling() progresses one async byte step at a time.
+Logic analyzer confirms the async SPI2 EB flow works.
+With delay(100000), the observed timing is around 1.5 ms per byte in the current test loop.
 ```
 
 ## Documentation
