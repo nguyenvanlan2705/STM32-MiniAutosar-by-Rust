@@ -55,6 +55,11 @@ pub const DIO_CHANNEL_CONFIG: Dio_ConfigType = Dio_ConfigType {
             port: PORT::A,
             pin: PIN::P9,
         },
+        Dio_ChannelConfig {
+            channel: Dio_ChannelType::Spi3Cs,
+            port: PORT::A,
+            pin: PIN::P15,
+        },
     ],
 };
 

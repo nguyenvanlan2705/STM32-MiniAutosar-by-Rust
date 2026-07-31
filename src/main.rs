@@ -14,11 +14,13 @@ use crate::bsw::{
     management::comm::{comm::comm_requestcommode, comm_type::ComMRequestedMode},
 };
 use crate::mcal::cfg::spi_cfg::{
-    SPI_SEQUENCE_2, SPI2_CHANNEL_ADDR, SPI2_CHANNEL_CMD, SPI2_CHANNEL_DATA,
+    SPI_SEQUENCE_0, SPI_SEQUENCE_3, SPI1_CHANNEL_ADDR, SPI1_CHANNEL_CMD, SPI1_CHANNEL_DATA,
+    SPI2_CHANNEL_ADDR, SPI2_CHANNEL_CMD, SPI2_CHANNEL_DATA, SPI3_CHANNEL_ADDR, SPI3_CHANNEL_CMD,
+    SPI3_CHANNEL_DATA,
 };
 use crate::mcal::spi::spi::{
     Spi_ASyncTransmit, Spi_GetChannelResult, Spi_GetJobResult, Spi_GetSequenceResult,
-    Spi_GetStatus, Spi_MainFunction_Handling, Spi_SetupEB,
+    Spi_GetStatus, Spi_MainFunction_Handling, Spi_ReadIB, Spi_SetupEB, Spi_WriteIB,
 };
 use crate::mcal::spi::spi_type::{
     Spi_ChannelResultType, Spi_JobResultType, Spi_ReturnType, Spi_SeqResultType, Spi_StatusType,
@@ -39,12 +41,38 @@ pub fn main() -> ! {
     let mut spi2_addr_rx: [u8; 1] = [0];
     let mut spi2_data_rx: [u8; 8] = [0; 8];
 
-    let mut async_started = false;
+    let spi1_cmd_tx: [u8; 1] = [0x9f];
+    let spi1_addr_tx: [u8; 1] = [0x00];
+    let spi1_data_tx: [u8; 8] = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+    let mut spi1_cmd_rx: [u8; 1] = [0];
+    let mut spi1_addr_rx: [u8; 1] = [0];
+    let mut spi1_data_rx: [u8; 8] = [0; 8];
+
+    let spi3_cmd_tx: [u8; 1] = [0xa5];
+    let spi3_addr_tx: [u8; 1] = [0x5a];
+    let spi3_data_tx: [u8; 8] = [0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0x12, 0x34];
+    let mut spi3_cmd_rx: [u8; 1] = [0];
+    let mut spi3_addr_rx: [u8; 1] = [0];
+    let mut spi3_data_rx: [u8; 8] = [0; 8];
+
+    let mut async_batch_started = false;
     let mut async_done_count: u32 = 0;
     let mut async_failed_count: u32 = 0;
+    let mut sequence0_done_count: u32 = 0;
+    let mut sequence3_done_count: u32 = 0;
+    let mut preempt_observed_count: u32 = 0;
+    let mut sequence0_last_result = None;
+    let mut sequence3_last_result = None;
 
     loop {
-        if !async_started {
+        if !async_batch_started {
+            let _ = Spi_WriteIB(SPI1_CHANNEL_CMD, &spi1_cmd_tx);
+            let _ = Spi_WriteIB(SPI1_CHANNEL_ADDR, &spi1_addr_tx);
+            let _ = Spi_WriteIB(SPI1_CHANNEL_DATA, &spi1_data_tx);
+            let _ = Spi_WriteIB(SPI3_CHANNEL_CMD, &spi3_cmd_tx);
+            let _ = Spi_WriteIB(SPI3_CHANNEL_ADDR, &spi3_addr_tx);
+            let _ = Spi_WriteIB(SPI3_CHANNEL_DATA, &spi3_data_tx);
+
             let _ = Spi_SetupEB(
                 SPI2_CHANNEL_CMD,
                 spi2_cmd_tx.as_ptr(),
@@ -64,36 +92,88 @@ pub fn main() -> ! {
                 spi2_data_tx.len() as u16,
             );
 
-            let async_last_return = Spi_ASyncTransmit(SPI_SEQUENCE_2);
-            async_started = async_last_return == Spi_ReturnType::SPI_E_OK;
+            let sequence0_start_return = Spi_ASyncTransmit(SPI_SEQUENCE_0);
+            async_batch_started = sequence0_start_return == Spi_ReturnType::SPI_E_OK;
+            if async_batch_started {
+                sequence0_last_result = Spi_GetSequenceResult(SPI_SEQUENCE_0);
+                sequence3_last_result = Spi_GetSequenceResult(SPI_SEQUENCE_3);
+            }
         }
 
         Spi_MainFunction_Handling();
 
-        let sequence_result = Spi_GetSequenceResult(SPI_SEQUENCE_2);
-        let job_result = Spi_GetJobResult(1);
-        let cmd_channel_result = Spi_GetChannelResult(SPI2_CHANNEL_CMD);
-        let addr_channel_result = Spi_GetChannelResult(SPI2_CHANNEL_ADDR);
-        let data_channel_result = Spi_GetChannelResult(SPI2_CHANNEL_DATA);
+        let sequence0_result = Spi_GetSequenceResult(SPI_SEQUENCE_0);
+        let sequence3_result = Spi_GetSequenceResult(SPI_SEQUENCE_3);
+        let job0_result = Spi_GetJobResult(0);
+        let job1_result = Spi_GetJobResult(1);
+        let job2_result = Spi_GetJobResult(2);
+        let spi1_cmd_channel_result = Spi_GetChannelResult(SPI1_CHANNEL_CMD);
+        let spi1_addr_channel_result = Spi_GetChannelResult(SPI1_CHANNEL_ADDR);
+        let spi1_data_channel_result = Spi_GetChannelResult(SPI1_CHANNEL_DATA);
+        let spi2_cmd_channel_result = Spi_GetChannelResult(SPI2_CHANNEL_CMD);
+        let spi2_addr_channel_result = Spi_GetChannelResult(SPI2_CHANNEL_ADDR);
+        let spi2_data_channel_result = Spi_GetChannelResult(SPI2_CHANNEL_DATA);
+        let spi3_cmd_channel_result = Spi_GetChannelResult(SPI3_CHANNEL_CMD);
+        let spi3_addr_channel_result = Spi_GetChannelResult(SPI3_CHANNEL_ADDR);
+        let spi3_data_channel_result = Spi_GetChannelResult(SPI3_CHANNEL_DATA);
         let global_status = Spi_GetStatus();
 
-        if sequence_result == Some(Spi_SeqResultType::SPI_SEQ_OK) {
-            async_done_count = async_done_count.wrapping_add(1);
-            async_started = false;
-            delay(100000);
-        } else if sequence_result == Some(Spi_SeqResultType::SPI_SEQ_FAILED)
-            || job_result == Some(Spi_JobResultType::SPI_JOB_FAILED)
-            || cmd_channel_result == Some(Spi_ChannelResultType::SPI_CH_FAILED)
-            || addr_channel_result == Some(Spi_ChannelResultType::SPI_CH_FAILED)
-            || data_channel_result == Some(Spi_ChannelResultType::SPI_CH_FAILED)
+        if sequence0_result == Some(Spi_SeqResultType::SPI_SEQ_OK)
+            && sequence0_last_result != Some(Spi_SeqResultType::SPI_SEQ_OK)
         {
-            async_failed_count = async_failed_count.wrapping_add(1);
-            async_started = false;
-            delay(100000);
+            sequence0_done_count = sequence0_done_count.wrapping_add(1);
+            let _ = Spi_ReadIB(SPI1_CHANNEL_CMD, &mut spi1_cmd_rx);
+            let _ = Spi_ReadIB(SPI1_CHANNEL_ADDR, &mut spi1_addr_rx);
+            let _ = Spi_ReadIB(SPI1_CHANNEL_DATA, &mut spi1_data_rx);
         }
 
-        if global_status == Spi_StatusType::SPI_IDLE && !async_started {
-            delay(10000);
+        if sequence3_result == Some(Spi_SeqResultType::SPI_SEQ_OK)
+            && sequence3_last_result != Some(Spi_SeqResultType::SPI_SEQ_OK)
+        {
+            sequence3_done_count = sequence3_done_count.wrapping_add(1);
+            if sequence0_result == Some(Spi_SeqResultType::SPI_SEQ_PENDING) {
+                preempt_observed_count = preempt_observed_count.wrapping_add(1);
+            }
+            let _ = Spi_ReadIB(SPI3_CHANNEL_CMD, &mut spi3_cmd_rx);
+            let _ = Spi_ReadIB(SPI3_CHANNEL_ADDR, &mut spi3_addr_rx);
+            let _ = Spi_ReadIB(SPI3_CHANNEL_DATA, &mut spi3_data_rx);
+        }
+
+        sequence0_last_result = sequence0_result;
+        sequence3_last_result = sequence3_result;
+
+        if sequence0_result == Some(Spi_SeqResultType::SPI_SEQ_OK)
+            && sequence3_result == Some(Spi_SeqResultType::SPI_SEQ_OK)
+        {
+            async_done_count = async_done_count.wrapping_add(1);
+            async_batch_started = false;
+            sequence0_last_result = None;
+            sequence3_last_result = None;
+            delay(1000);
+        } else if sequence0_result == Some(Spi_SeqResultType::SPI_SEQ_FAILED)
+            || sequence3_result == Some(Spi_SeqResultType::SPI_SEQ_FAILED)
+            || job0_result == Some(Spi_JobResultType::SPI_JOB_FAILED)
+            || job1_result == Some(Spi_JobResultType::SPI_JOB_FAILED)
+            || job2_result == Some(Spi_JobResultType::SPI_JOB_FAILED)
+            || spi1_cmd_channel_result == Some(Spi_ChannelResultType::SPI_CH_FAILED)
+            || spi1_addr_channel_result == Some(Spi_ChannelResultType::SPI_CH_FAILED)
+            || spi1_data_channel_result == Some(Spi_ChannelResultType::SPI_CH_FAILED)
+            || spi2_cmd_channel_result == Some(Spi_ChannelResultType::SPI_CH_FAILED)
+            || spi2_addr_channel_result == Some(Spi_ChannelResultType::SPI_CH_FAILED)
+            || spi2_data_channel_result == Some(Spi_ChannelResultType::SPI_CH_FAILED)
+            || spi3_cmd_channel_result == Some(Spi_ChannelResultType::SPI_CH_FAILED)
+            || spi3_addr_channel_result == Some(Spi_ChannelResultType::SPI_CH_FAILED)
+            || spi3_data_channel_result == Some(Spi_ChannelResultType::SPI_CH_FAILED)
+        {
+            async_failed_count = async_failed_count.wrapping_add(1);
+            async_batch_started = false;
+            sequence0_last_result = None;
+            sequence3_last_result = None;
+            delay(1000);
+        }
+
+        if global_status == Spi_StatusType::SPI_IDLE && !async_batch_started {
+            delay(100);
         }
     }
 }

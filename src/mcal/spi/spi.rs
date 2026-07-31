@@ -65,6 +65,7 @@ pub fn Spi_Init(config: *const Spi_ConfigType) {
     spi_set_default_cs(Dio_ChannelType::OnboardSpiSensorCs);
     spi_set_default_cs(Dio_ChannelType::Mcp2515Cs_1);
     spi_set_default_cs(Dio_ChannelType::Mcp2515Cs_2);
+    spi_set_default_cs(Dio_ChannelType::Spi3Cs);
 
     unsafe {
         SPI_CONFIG_PTR = Some(&*config);
@@ -709,9 +710,10 @@ fn Spi_RemoveSequenceFromQueue(sequence: Spi_SequenceType) -> Spi_ReturnType {
 }
 
 fn Spi_GetSequenceFromQueue() -> Option<usize> {
+    let highest_priority_sequence = Spi_FindHighestPriorityQueuedSequence(None)?;
     unsafe {
         for index in 0..SPI_SEQUENCE_COUNT {
-            if SPI_SEQUENCE_QUEUE[index].sequence_id != 0xff {
+            if SPI_SEQUENCE_QUEUE[index].sequence_id == highest_priority_sequence.0 {
                 return Some(index);
             }
         }
@@ -929,17 +931,15 @@ fn Spi_StartNextAsyncSequence() {
     };
     sequence_runtime.active_sequence = Some(sequence_id);
     sequence_runtime.byte_state = Spi_AsyncByteState::SPI_BYTE_IDLE;
-    sequence_runtime.job_index = 0;
-    sequence_runtime.channel_index = 0;
-    sequence_runtime.byte_index = 0;
-    sequence_runtime.rx_byte = 0;
-    sequence_runtime.move_counter = 0;
     sequence_runtime.wait_counter = 0;
     Spi_SetSequenceResult(sequence_id, Spi_SeqResultType::SPI_SEQ_PENDING);
 }
 
 fn Spi_FinishAsyncSequence(sequence: Spi_SequenceType, sequence_cfg: &Spi_SequenceConfigType) {
     Spi_SetSequenceResult(sequence, Spi_SeqResultType::SPI_SEQ_OK);
+    if sequence_cfg.sequence_notification.is_some() {
+        sequence_cfg.sequence_notification.unwrap()();
+    }
     Spi_RemoveSequenceFromQueue(sequence);
     Spi_ResetSequenceRuntime(sequence);
     if let Some(sequence_notification) = sequence_cfg.sequence_notification {
@@ -1085,6 +1085,96 @@ fn Spi_ResetSequenceRuntime(sequence: Spi_SequenceType) {
         seq_runtime.wait_counter = 0;
     }
 }
+
+fn Spi_GetNextJobPriority(sequence: Spi_SequenceType) -> Option<u8> {
+    let sequence_cfg = match Spi_GetSequenceConfig(sequence) {
+        Some(cfg) => cfg,
+        None => return None,
+    };
+    let sequence_runtime = match Spi_GetSequenceRuntime(sequence) {
+        Some(runtime) => runtime,
+        None => return None,
+    };
+    if sequence_runtime.job_index >= sequence_cfg.job_refs.len() {
+        return None;
+    }
+
+    let next_job_id = sequence_cfg.job_refs[sequence_runtime.job_index];
+    let next_job_cfg = match Spi_GetJobConfig(next_job_id) {
+        Some(cfg) => cfg,
+        None => return None,
+    };
+
+    Some(next_job_cfg.priority)
+}
+fn Spi_FindHighestPriorityQueuedSequence(
+    skip_sequence: Option<Spi_SequenceType>,
+) -> Option<(Spi_SequenceType, u8)> {
+    let mut highest_priority_sequence: Option<(Spi_SequenceType, u8)> = None;
+    let mut highest_priority: Option<u8> = None;
+
+    unsafe {
+        for index in 0..SPI_SEQUENCE_COUNT {
+            let sequence_id = SPI_SEQUENCE_QUEUE[index].sequence_id;
+            if sequence_id == 0xff || Some(sequence_id) == skip_sequence {
+                continue;
+            }
+
+            if let Some(job_priority) = Spi_GetNextJobPriority(sequence_id) {
+                match highest_priority {
+                    Some(current_highest) => {
+                        if job_priority > current_highest {
+                            highest_priority = Some(job_priority);
+                            highest_priority_sequence = Some((sequence_id, job_priority));
+                        }
+                    }
+                    None => {
+                        highest_priority = Some(job_priority);
+                        highest_priority_sequence = Some((sequence_id, job_priority));
+                    }
+                }
+            }
+        }
+    }
+    highest_priority_sequence
+}
+
+fn Spi_SuspendSequence(sequence: Spi_SequenceType) {
+    if let Some(sequence_runtime) = Spi_GetSequenceRuntime(sequence) {
+        sequence_runtime.active_sequence = None;
+        sequence_runtime.byte_state = Spi_AsyncByteState::SPI_BYTE_IDLE;
+    }
+}
+
+fn Spi_ResumeSequence(sequence: Spi_SequenceType) {
+    let sequence_runtime = match Spi_GetSequenceRuntime(sequence) {
+        Some(runtime) => runtime,
+        None => return,
+    };
+    sequence_runtime.active_sequence = Some(sequence);
+    Spi_SetSequenceResult(sequence, Spi_SeqResultType::SPI_SEQ_PENDING);
+}
+
+fn Spi_TrySwitchToHigherPrioritySequence(active_sequence: Spi_SequenceType) -> bool {
+    let active_priority = match Spi_GetNextJobPriority(active_sequence) {
+        Some(priority) => priority,
+        None => return false,
+    };
+
+    let (next_sequence, next_priority) =
+        match Spi_FindHighestPriorityQueuedSequence(Some(active_sequence)) {
+            Some(sequence) => sequence,
+            None => return false,
+        };
+
+    if next_priority <= active_priority {
+        return false;
+    }
+
+    Spi_SuspendSequence(active_sequence);
+    Spi_ResumeSequence(next_sequence);
+    true
+}
 pub fn Spi_MainFunction_Handling() {
     if !Spi_CheckInit() {
         return;
@@ -1102,6 +1192,7 @@ pub fn Spi_MainFunction_Handling() {
         Some(seq) => seq,
         None => return,
     };
+
     let sequence_cfg = match Spi_GetSequenceConfig(active_sequence_id) {
         Some(cfg) => cfg,
         None => {
@@ -1110,16 +1201,20 @@ pub fn Spi_MainFunction_Handling() {
             return;
         }
     };
-
-    let (job_index, channel_index, byte_index, byte_state) = unsafe {
-        let runtime = &SPI_ASYNC_RUNTIME[active_sequence_id as usize];
-        (
-            runtime.job_index,
-            runtime.channel_index,
-            runtime.byte_index,
-            runtime.byte_state,
-        )
+    let runtime = match Spi_GetSequenceRuntime(active_sequence_id) {
+        Some(rt) => rt,
+        None => {
+            Spi_ResetSequenceRuntime(active_sequence_id);
+            Spi_RemoveSequenceFromQueue(active_sequence_id);
+            return;
+        }
     };
+    let (job_index, channel_index, byte_index, byte_state) = (
+        runtime.job_index,
+        runtime.channel_index,
+        runtime.byte_index,
+        runtime.byte_state,
+    );
 
     if job_index >= sequence_cfg.job_refs.len() {
         Spi_FinishAsyncSequence(active_sequence_id, sequence_cfg);
@@ -1219,6 +1314,11 @@ pub fn Spi_MainFunction_Handling() {
             let job_index_after =
                 unsafe { SPI_ASYNC_RUNTIME[active_sequence_id as usize].job_index };
             if job_index_after < sequence_cfg.job_refs.len() {
+                if sequence_cfg.interruptible
+                    && Spi_TrySwitchToHigherPrioritySequence(active_sequence_id)
+                {
+                    return;
+                }
                 return;
             }
 

@@ -138,7 +138,6 @@ pub struct Spi_SequenceConfigSet {
 #[derive(Debug, Clone, Copy)]
 pub struct Spi_GeneralConfigType {
     pub max_job_priority: u8,
-    pub max_sequence_priority: u8,
     pub mainfunction_period_ms: u32,
     pub spi_cancel_enabled: bool,
     pub spi_version_info_api: bool,

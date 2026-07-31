@@ -34,10 +34,14 @@ The current Port configuration initializes:
 | PA5 | SPI1 SCK | Alternate AF5 | None |
 | PA6 | SPI1 MISO | Alternate AF5 | None |
 | PA7 | SPI1 MOSI | Alternate AF5 | None |
-| PA12 | SPI2 software NSS placeholder | Output | None |
+| PB12 | SPI2 software NSS placeholder | Output | None |
 | PB13 | SPI2 SCK | Alternate AF5 | None |
 | PB14 | SPI2 MISO | Alternate AF5 | None |
 | PB15 | SPI2 MOSI | Alternate AF5 | None |
+| PA15 | SPI3 software NSS placeholder | Output | None |
+| PB3 | SPI3 SCK | Alternate AF6 | None |
+| PB4 | SPI3 MISO | Alternate AF6 | None |
+| PB5 | SPI3 MOSI | Alternate AF6 | None |
 
 The configuration currently lives in `src/mcal/cfg/port_cfg.rs`.
 
@@ -230,6 +234,22 @@ GPIOB_PUPDR[1:0]    = 00 no pull
 ```
 
 After this, MCAL ADC can sample ADC channel 8.
+
+Example: configure SPI3 pins for the current SPI interruptible test.
+
+```text
+PA15 -> software CS GPIO output
+PB3  -> SPI3_SCK  AF6
+PB4  -> SPI3_MISO AF6
+PB5  -> SPI3_MOSI AF6
+```
+
+Board/debug note:
+
+```text
+PA15/PB3/PB4 can overlap with JTAG/SWO-related functions on STM32F4 devices.
+If SPI3 does not appear on the logic analyzer, confirm the active debug pin configuration first.
+```
 
 ## Important Lessons
 

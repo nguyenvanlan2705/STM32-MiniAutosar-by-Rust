@@ -1055,6 +1055,73 @@ Priority/preemption should only be evaluated between completed jobs after CS is 
 No preemption should happen in the middle of a channel, byte, or active job transaction.
 ```
 
+## Phase 26 - SPI Interruptible Sequence and SPI3 Test Path
+
+Added the first interruptible sequence checkpoint for the AUTOSAR-like SPI driver.
+
+Implemented/refined:
+
+- Queue selection now uses the priority of the next Job in each queued Sequence.
+- Sequence priority is not modeled as its own config field.
+- `max_sequence_priority` was removed from `Spi_GeneralConfigType`.
+- `Spi_GetNextJobPriority()` reads priority from the Job at the sequence runtime `job_index`.
+- Async scheduler preemption is checked only after `Spi_FinishAsyncJob()`.
+- Active job CS is deasserted before any sequence switch can happen.
+- Suspended sequence runtime keeps its `job_index/channel_index/byte_index` so it can resume.
+- Added SPI3 as a third master HW unit for scheduler priority/preempt testing:
+  - `PA15` software CS
+  - `PB3` SPI3_SCK AF6
+  - `PB4` SPI3_MISO AF6
+  - `PB5` SPI3_MOSI AF6
+- Added `Dio_ChannelType::Spi3Cs`.
+- Added SPI3 IB channels, `SPI_JOB_2`, and `SPI_SEQUENCE_3`.
+- Added `spi_job0_notification()` as a test notification that queues `SPI_SEQUENCE_3`.
+
+Current SPI preempt test:
+
+```text
+main starts SPI_SEQUENCE_0
+
+SPI_SEQUENCE_0:
+    Job0 priority 1 on SPI1
+    Job1 priority 2 on SPI2
+
+Job0 notification:
+    Spi_ASyncTransmit(SPI_SEQUENCE_3)
+
+SPI_SEQUENCE_3:
+    Job2 priority 3 on SPI3
+
+Expected order:
+    SPI_SEQUENCE_0.Job0
+    SPI_SEQUENCE_3.Job2
+    SPI_SEQUENCE_0.Job1
+```
+
+Current debugger/watch variables:
+
+```text
+sequence0_done_count
+sequence3_done_count
+preempt_observed_count
+async_done_count
+async_failed_count
+```
+
+Important lesson:
+
+```text
+AUTOSAR SPI priority belongs to Job, not Sequence.
+The scheduler can queue sequences, but priority decisions are made from the next job of each sequence.
+```
+
+Hardware note:
+
+```text
+SPI3 pins PA15/PB3/PB4/PB5 are configured for the test path.
+On STM32F411, these pins may conflict with debug/JTAG/SWO behavior depending on the active debug setup.
+```
+
 ## Current Status
 
 Completed/mostly completed:
@@ -1140,7 +1207,7 @@ Completed/mostly completed:
 - MCP2515 can be reset, configured for 500 kbps with an 8 MHz oscillator, switched to NORMAL mode, and read through SPI register commands.
 - MCAL CAN driver draft can load a CAN PDU through a configured HTH by writing MCP2515 TX header/data and issuing RTS.
 - MCP2515 CAN frame exchange is paused because MCP2515_1 reports TXERR/TXREQ and TEC increase after RTS, while MCP2515_2 does not see RX flags.
-- `main.rs` is currently a SPI2 EB async test loop, not the normal scheduler application loop.
+- `main.rs` is currently a SPI interruptible/preempt test loop, not the normal scheduler application loop.
 - Port config supports alternate-function selection for PA2/PA3 USART2 AF7
 - `main.rs` now runs the app through `scheduler_mainfunction()` instead of directly executing the LED/button demo
 - `main.rs` now initializes Mcu through `mcu_init()` instead of calling HSI enable directly
@@ -1164,24 +1231,27 @@ Scheduler 500 ms runnable -> LED toggle demo
 Scheduler 1000 ms runnable -> UsartIf TX PDU 0 -> USART2 TX interrupt demo
 Scheduler 5 ms runnable -> UsartIf RX StartOfReception + RX processing over MCAL USART RX ring buffer + CRC frame validation
 Temperature app -> IoIf RX PDU 0x101 -> IoHwAb Sensor latest cached ADC value
-SPI async test loop -> Spi_ASyncTransmit(SPI_SEQUENCE_2) -> Spi_MainFunction_Handling progresses SPI2 EB bytes
+SPI interruptible test loop -> Spi_ASyncTransmit(SPI_SEQUENCE_0) -> Job0 notification queues SPI_SEQUENCE_3 -> Spi_MainFunction_Handling verifies preempt between completed jobs
 MCP2515 bring-up is parked while SPI async/interruptible concepts are refined
 Normal LED writes -> IoIf TX PDU 0x200..0x203
 Grouped LED writes -> IoIf TX group PDU 0x300..0x301
 ```
 
-Current checked-in `main.rs` SPI async test flow:
+Current checked-in `main.rs` SPI interruptible/preempt test flow:
 
 ```text
 main -> scheduler_oneshot_task()
 main -> request APP_GPIO FULL_COMMUNICATION
+main -> setup SPI1 IB buffers for CMD/ADDR/DATA
 main -> setup SPI2 EB buffers for CMD/ADDR/DATA
+main -> setup SPI3 IB buffers for CMD/ADDR/DATA
 main loop:
-    if async_started is false:
-        Spi_SetupEB(SPI2 CMD/ADDR/DATA)
-        Spi_ASyncTransmit(SPI_SEQUENCE_2)
+    if async_batch_started is false:
+        Spi_ASyncTransmit(SPI_SEQUENCE_0)
     Spi_MainFunction_Handling()
+    Job0 notification queues SPI_SEQUENCE_3
     poll sequence/job/channel/global results for debugger and logic analyzer checkpoints
+    preempt_observed_count increments if SPI_SEQUENCE_3 finishes while SPI_SEQUENCE_0 is pending
     restart after OK or FAILED
 ```
 
@@ -1204,7 +1274,7 @@ Next recommended work:
 5. Refine USART RX framing beyond the current delimiter + CRC8 text test, for example SOF, length field, escape handling, or future PduR routing.
 6. Rename old blocking ADC helpers to make them clearly test-only, or remove them after the non-blocking ADC sensor path is stable.
 7. Add an ADC ownership rule before configuring multiple ADC sensors.
-8. Implement `interruptible` sequence support after the async base checkpoint.
+8. Finish the remaining SPI public APIs and cleanup around interruptible sequence behavior.
 9. Keep current SPI byte helpers as internal bring-up helpers until MCP2515 is safely migrated.
 10. Continue ADC AUTOSAR-style API cleanup after SPI public API shape is stable.
 11. Keep MCP2515/CAN physical debugging parked until STM32F407/native CAN hardware or a more reliable CAN physical setup is available.

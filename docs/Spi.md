@@ -1,13 +1,14 @@
 # SPI Draft
 
-SPI is the current transport used to bring up two external MCP2515 CAN controllers.
+SPI is the current transport used to bring up external SPI devices and to test AUTOSAR-like SPI Channel/Job/Sequence behavior.
 
 The earlier hardware test used SPI1 master and SPI2 slave loopback.
-The current CAN bring-up uses two SPI instances as masters:
+The current config uses three SPI instances as masters:
 
 ```text
 SPI1 = master for MCP2515_1
 SPI2 = master for MCP2515_2
+SPI3 = master test path for priority/preempt validation
 ```
 
 ## Files
@@ -127,6 +128,17 @@ PB14 -> SPI2_MISO AF5
 PB15 -> SPI2_MOSI AF5
 ```
 
+SPI3 master test path:
+
+```text
+PA15 -> SPI3 software NSS GPIO placeholder
+PB3  -> SPI3_SCK  AF6
+PB4  -> SPI3_MISO AF6
+PB5  -> SPI3_MOSI AF6
+```
+
+Note: On STM32F411, `PA15/PB3/PB4` can overlap with debug/JTAG-related functions depending on debug configuration. Verify the board/debug setup before using SPI3 on those pins.
+
 Current MCP2515 wiring:
 
 ```text
@@ -183,7 +195,7 @@ main()
     +-- Spi_Init(&SPI_CONFIG)
             |
             +-- set PE3 high to deselect onboard SPI sensor
-            +-- set MCP2515_1 and MCP2515_2 CS high
+            +-- set MCP2515_1, MCP2515_2, and SPI3 CS high
             +-- store SPI_CONFIG_PTR
             +-- iterate SPI_CONFIG.hw_unit_configs
             +-- enable SPI peripheral clock
@@ -207,6 +219,7 @@ The current generated-style config models:
 Hardware units:
     SPI1 master
     SPI2 master
+    SPI3 master
 
 Channels:
     SPI1_CHANNEL_CMD   IB, length 1
@@ -215,13 +228,20 @@ Channels:
     SPI2_CHANNEL_CMD   EB, length 1
     SPI2_CHANNEL_ADDR  EB, length 1
     SPI2_CHANNEL_DATA  EB, length 8
+    SPI3_CHANNEL_CMD   IB, length 1
+    SPI3_CHANNEL_ADDR  IB, length 1
+    SPI3_CHANNEL_DATA  IB, length 8
 
 Jobs:
-    SPI_JOB_0 -> SPI1 channels, CS Mcp2515Cs_1 active LOW
-    SPI_JOB_1 -> SPI2 channels, CS Mcp2515Cs_2 active LOW
+    SPI_JOB_0 -> SPI1 channels, CS Mcp2515Cs_1 active LOW, priority 1
+    SPI_JOB_1 -> SPI2 channels, CS Mcp2515Cs_2 active LOW, priority 2
+    SPI_JOB_2 -> SPI3 channels, CS Spi3Cs active LOW, priority 3
 
-Sequence:
-    SPI_SEQUENCE_0 -> SPI_JOB_0, then SPI_JOB_1
+Sequences:
+    SPI_SEQUENCE_0 -> SPI_JOB_0, then SPI_JOB_1, interruptible
+    SPI_SEQUENCE_1 -> SPI_JOB_0
+    SPI_SEQUENCE_2 -> SPI_JOB_1
+    SPI_SEQUENCE_3 -> SPI_JOB_2
 ```
 
 `IB` channels use MCAL-owned internal buffers:
@@ -258,6 +278,49 @@ remove sequence from queue when sequence completes
 ```
 
 The current async backend still uses polling register checks internally, but it does not block the scheduler in a wait loop.
+
+## Interruptible Sequence Checkpoint
+
+AUTOSAR SPI job priority belongs to the Job, not the Sequence.
+The current scheduler therefore treats a sequence's priority as the priority of its next job according to `runtime.job_index`.
+
+Current interruptible rule:
+
+```text
+Only one sequence is active at a time.
+Other submitted sequences stay queued/pending.
+Preemption is checked only after a job completes and CS is deasserted.
+No preemption is allowed in the middle of a byte, channel, or active job.
+If active sequence is interruptible:
+    compare active next-job priority with queued next-job priorities
+    switch only if queued next-job priority is higher
+```
+
+Current preempt test:
+
+```text
+main starts SPI_SEQUENCE_0
+SPI_SEQUENCE_0 = Job0(priority 1) -> Job1(priority 2)
+Job0 notification calls Spi_ASyncTransmit(SPI_SEQUENCE_3)
+SPI_SEQUENCE_3 = Job2(priority 3)
+
+Expected runtime order:
+    SPI_SEQUENCE_0.Job0
+    SPI_SEQUENCE_3.Job2
+    SPI_SEQUENCE_0.Job1
+```
+
+Debugger/watch variables in `main.rs`:
+
+```text
+sequence0_done_count
+sequence3_done_count
+preempt_observed_count
+async_done_count
+async_failed_count
+```
+
+`preempt_observed_count` increments when `SPI_SEQUENCE_3` completes while `SPI_SEQUENCE_0` is still pending.
 
 Current error-handling rule:
 
@@ -380,15 +443,14 @@ Power-cycle instability was improved by deselecting the onboard SPI sensor throu
 The byte-level SPI path is considered hardware-proven enough to use as the base for a SPI AUTOSAR refactor.
 AUTOSAR-like `Spi_Init`, `Spi_SetupEB`, `Spi_WriteIB`, `Spi_ReadIB`, `Spi_SyncTransmit`, `Spi_ASyncTransmit`, and `Spi_MainFunction_Handling` now exist as the public SPI API draft.
 `Spi_ASyncTransmit(SPI_SEQUENCE_2)` with SPI2 EB channels has been hardware-tested successfully.
-The current test loop uses `delay(100000)`, observed around 1.5 ms per byte in the current board/test setup.
+The current main checkpoint tests interruptible/preempt behavior by starting `SPI_SEQUENCE_0` and queueing `SPI_SEQUENCE_3` from `Job0` notification.
 MCP2515 CAN frame bring-up is paused because the remaining failure is on the CAN physical/ACK side.
 ```
 
 ## Next Work
 
 ```text
-Keep the SPI2 EB async test as the current checkpoint.
-Add interruptible sequence support after the async base remains stable.
-Implement sequence priority/preemption only between completed jobs, never during an active CS transaction.
+Use the SPI3 interruptible/preempt main test as the current checkpoint.
+Finish the remaining SPI public APIs and cleanup before moving back to ADC.
 Only after the SPI API is stable, reconnect MCP2515 through transaction/job/sequence style SPI calls.
 ```

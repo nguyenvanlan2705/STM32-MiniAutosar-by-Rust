@@ -181,5 +181,42 @@ pub const PORT_CONFIG: PortConfig = PortConfig {
             pull: PULL::PULLUP,
             alternate_function: Dio_AlternateFunctionType::NONE, // MCP2515 INT pin for SPI2
         },
+        // Configure PA15, PB3, PB4, PB5 for SPI3.
+        PortPinConfig {
+            port: PORT::A,
+            pin: PIN::P15,
+            mode: MODE::OUTPUT,
+            output_type: OUTPUTTYPE::PUSHPULL,
+            output_speed: OUTPUTSPEED::VERYHIGH,
+            pull: PULL::NONE,
+            alternate_function: Dio_AlternateFunctionType::NONE, // SPI3_NSS Software controlled
+        },
+        PortPinConfig {
+            port: PORT::B,
+            pin: PIN::P3,
+            mode: MODE::ALTERNATE,
+            output_type: OUTPUTTYPE::PUSHPULL,
+            output_speed: OUTPUTSPEED::VERYHIGH,
+            pull: PULL::NONE,
+            alternate_function: Dio_AlternateFunctionType::AF6, // SPI3_SCK
+        },
+        PortPinConfig {
+            port: PORT::B,
+            pin: PIN::P4,
+            mode: MODE::ALTERNATE,
+            output_type: OUTPUTTYPE::PUSHPULL,
+            output_speed: OUTPUTSPEED::VERYHIGH,
+            pull: PULL::NONE,
+            alternate_function: Dio_AlternateFunctionType::AF6, // SPI3_MISO
+        },
+        PortPinConfig {
+            port: PORT::B,
+            pin: PIN::P5,
+            mode: MODE::ALTERNATE,
+            output_type: OUTPUTTYPE::PUSHPULL,
+            output_speed: OUTPUTSPEED::VERYHIGH,
+            pull: PULL::NONE,
+            alternate_function: Dio_AlternateFunctionType::AF6, // SPI3_MOSI
+        },
     ],
 };

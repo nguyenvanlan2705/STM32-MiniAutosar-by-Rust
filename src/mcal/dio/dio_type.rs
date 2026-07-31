@@ -24,6 +24,7 @@ pub enum Dio_ChannelType {
     mcp2515Int_1,
     Mcp2515Cs_2,
     mcp2515Int_2,
+    Spi3Cs,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Dio_ChannelGroupType {

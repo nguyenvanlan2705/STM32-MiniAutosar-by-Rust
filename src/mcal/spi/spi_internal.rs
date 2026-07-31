@@ -15,6 +15,7 @@ fn spi_get_buffer_index(spi_number: SPINumberType) -> Option<usize> {
     match spi_number {
         SPINumberType::SPI1 => Some(0),
         SPINumberType::SPI2 => Some(1),
+        SPINumberType::SPI3 => Some(2),
         _ => None,
     }
 }
