@@ -1075,7 +1075,7 @@ Implemented/refined:
   - `PB5` SPI3_MOSI AF6
 - Added `Dio_ChannelType::Spi3Cs`.
 - Added SPI3 IB channels, `SPI_JOB_2`, and `SPI_SEQUENCE_3`.
-- Added `spi_job0_notification()` as a test notification that queues `SPI_SEQUENCE_3`.
+- Added a gated Job0 preempt-test notification that queues `SPI_SEQUENCE_3` only when the manual preempt scenario enables it.
 
 Current SPI preempt test:
 
@@ -1086,7 +1086,7 @@ SPI_SEQUENCE_0:
     Job0 priority 1 on SPI1
     Job1 priority 2 on SPI2
 
-Job0 notification:
+Test-gated Job0 notification:
     Spi_ASyncTransmit(SPI_SEQUENCE_3)
 
 SPI_SEQUENCE_3:
@@ -1207,7 +1207,7 @@ Completed/mostly completed:
 - MCP2515 can be reset, configured for 500 kbps with an 8 MHz oscillator, switched to NORMAL mode, and read through SPI register commands.
 - MCAL CAN driver draft can load a CAN PDU through a configured HTH by writing MCP2515 TX header/data and issuing RTS.
 - MCP2515 CAN frame exchange is paused because MCP2515_1 reports TXERR/TXREQ and TEC increase after RTS, while MCP2515_2 does not see RX flags.
-- `main.rs` is currently a SPI interruptible/preempt test loop, not the normal scheduler application loop.
+- `main.rs` is now a small entry point that initializes common runtime and dispatches the selected manual hardware test scenario.
 - Port config supports alternate-function selection for PA2/PA3 USART2 AF7
 - `main.rs` now runs the app through `scheduler_mainfunction()` instead of directly executing the LED/button demo
 - `main.rs` now initializes Mcu through `mcu_init()` instead of calling HSI enable directly
@@ -1231,28 +1231,46 @@ Scheduler 500 ms runnable -> LED toggle demo
 Scheduler 1000 ms runnable -> UsartIf TX PDU 0 -> USART2 TX interrupt demo
 Scheduler 5 ms runnable -> UsartIf RX StartOfReception + RX processing over MCAL USART RX ring buffer + CRC frame validation
 Temperature app -> IoIf RX PDU 0x101 -> IoHwAb Sensor latest cached ADC value
-SPI interruptible test loop -> Spi_ASyncTransmit(SPI_SEQUENCE_0) -> Job0 notification queues SPI_SEQUENCE_3 -> Spi_MainFunction_Handling verifies preempt between completed jobs
+SPI manual test scenario -> selected in src/app/test_scenarios/mod.rs -> Spi_MainFunction_Handling progresses the chosen SPI checkpoint
 MCP2515 bring-up is parked while SPI async/interruptible concepts are refined
 Normal LED writes -> IoIf TX PDU 0x200..0x203
 Grouped LED writes -> IoIf TX group PDU 0x300..0x301
 ```
 
-Current checked-in `main.rs` SPI interruptible/preempt test flow:
+Current checked-in manual SPI test scenario flow:
 
 ```text
 main -> scheduler_oneshot_task()
 main -> request APP_GPIO FULL_COMMUNICATION
-main -> setup SPI1 IB buffers for CMD/ADDR/DATA
-main -> setup SPI2 EB buffers for CMD/ADDR/DATA
-main -> setup SPI3 IB buffers for CMD/ADDR/DATA
-main loop:
-    if async_batch_started is false:
-        Spi_ASyncTransmit(SPI_SEQUENCE_0)
-    Spi_MainFunction_Handling()
-    Job0 notification queues SPI_SEQUENCE_3
-    poll sequence/job/channel/global results for debugger and logic analyzer checkpoints
-    preempt_observed_count increments if SPI_SEQUENCE_3 finishes while SPI_SEQUENCE_0 is pending
-    restart after OK or FAILED
+main -> app::test_scenarios::run_active_test()
+
+Select the active scenario in:
+    src/app/test_scenarios/mod.rs
+
+Available scenarios:
+    spi_async_eb
+    spi_priority_queue
+    spi_interruptible_preempt
+    spi_cancel
+```
+
+Current SPI API checkpoint:
+
+```text
+Spi_Init
+Spi_SetupEB
+Spi_WriteIB / Spi_ReadIB
+Spi_SyncTransmit
+Spi_ASyncTransmit
+Spi_MainFunction_Handling
+Spi_SetAsyncMode
+Spi_Cancel
+
+Manual tests cover:
+    SPI2 EB async transmit
+    queued sequence priority order
+    interruptible preempt at job boundary
+    cancel queued sequence before activation
 ```
 
 Scaffolded or drafted but not yet active in the main flow:
@@ -1274,7 +1292,7 @@ Next recommended work:
 5. Refine USART RX framing beyond the current delimiter + CRC8 text test, for example SOF, length field, escape handling, or future PduR routing.
 6. Rename old blocking ADC helpers to make them clearly test-only, or remove them after the non-blocking ADC sensor path is stable.
 7. Add an ADC ownership rule before configuring multiple ADC sensors.
-8. Finish the remaining SPI public APIs and cleanup around interruptible sequence behavior.
+8. Use the current SPI checkpoint as stable enough to return to ADC API cleanup.
 9. Keep current SPI byte helpers as internal bring-up helpers until MCP2515 is safely migrated.
 10. Continue ADC AUTOSAR-style API cleanup after SPI public API shape is stable.
 11. Keep MCP2515/CAN physical debugging parked until STM32F407/native CAN hardware or a more reliable CAN physical setup is available.

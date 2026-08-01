@@ -84,6 +84,8 @@ Spi_ReadIB()
 Spi_SyncTransmit(sequence)
 Spi_ASyncTransmit(sequence)
 Spi_MainFunction_Handling()
+Spi_SetAsyncMode(mode)
+Spi_Cancel(sequence)
 Spi_GetJobResult()
 Spi_GetSequenceResult()
 ```
@@ -299,9 +301,9 @@ If active sequence is interruptible:
 Current preempt test:
 
 ```text
-main starts SPI_SEQUENCE_0
+spi_interruptible_preempt scenario starts SPI_SEQUENCE_0
 SPI_SEQUENCE_0 = Job0(priority 1) -> Job1(priority 2)
-Job0 notification calls Spi_ASyncTransmit(SPI_SEQUENCE_3)
+test-gated Job0 notification calls Spi_ASyncTransmit(SPI_SEQUENCE_3)
 SPI_SEQUENCE_3 = Job2(priority 3)
 
 Expected runtime order:
@@ -310,7 +312,7 @@ Expected runtime order:
     SPI_SEQUENCE_0.Job1
 ```
 
-Debugger/watch variables in `main.rs`:
+Debugger/watch variables in `spi_interruptible_preempt.rs`:
 
 ```text
 sequence0_done_count
@@ -321,6 +323,76 @@ async_failed_count
 ```
 
 `preempt_observed_count` increments when `SPI_SEQUENCE_3` completes while `SPI_SEQUENCE_0` is still pending.
+
+The preempt notification is a manual-test hook. It is gated by a scenario-local flag so other scenarios using `SPI_JOB_0` do not accidentally queue `SPI_SEQUENCE_3`.
+
+## Manual Test Scenarios
+
+`main.rs` now stays small and only initializes the common runtime before selecting one manual hardware test:
+
+```text
+main()
+    scheduler_oneshot_task()
+    comm_requestcommode(APP_GPIO, FULL_COMMUNICATION)
+    app::test_scenarios::run_active_test()
+```
+
+The active test is selected in:
+
+```text
+src/app/test_scenarios/mod.rs
+```
+
+Current SPI scenarios:
+
+```text
+spi_async_eb.rs
+    Replays the SPI2 EB async checkpoint using SPI_SEQUENCE_2.
+
+spi_priority_queue.rs
+    Queues SPI_SEQUENCE_1, SPI_SEQUENCE_2, and SPI_SEQUENCE_3 to observe next-Job priority ordering.
+
+spi_interruptible_preempt.rs
+    Starts SPI_SEQUENCE_0 and uses a gated Job0 notification to queue SPI_SEQUENCE_3.
+    Verifies preemption only after Job0 completes.
+
+spi_cancel.rs
+    Queues SPI_SEQUENCE_2 and cancels it before Spi_MainFunction_Handling() activates it.
+    Expected result is SPI_SEQ_CANCELLED and SPI_IDLE.
+```
+
+## Cancel and Async Mode Checkpoint
+
+`Spi_SetAsyncMode()` is intentionally narrow for now:
+
+```text
+SPI_ASYNC_MODE_POLLING   -> SPI_E_OK
+SPI_ASYNC_MODE_INTERRUPT -> SPI_E_NOT_OK
+```
+
+The interrupt backend is not implemented yet, so accepting interrupt mode would leave async sequences pending without a runnable backend.
+
+`Spi_Cancel()` currently supports canceling queued sequences and active sequences when no byte transfer is in progress:
+
+```text
+queued but not active:
+    remove from queue
+    reset runtime
+    set sequence result to SPI_SEQ_CANCELLED
+    update global status from queue state
+
+active with byte_state == IDLE:
+    deassert current job CS
+    remove from queue
+    reset runtime
+    set sequence result to SPI_SEQ_CANCELLED
+    update global status from queue state
+
+active with byte_state == STARTED:
+    return SPI_E_NOT_OK
+```
+
+The current manual cancel test covers the queued-before-active case.
 
 Current error-handling rule:
 
@@ -442,15 +514,16 @@ MOSI/MISO/SCK/CS are visible on the logic analyzer.
 Power-cycle instability was improved by deselecting the onboard SPI sensor through PE3.
 The byte-level SPI path is considered hardware-proven enough to use as the base for a SPI AUTOSAR refactor.
 AUTOSAR-like `Spi_Init`, `Spi_SetupEB`, `Spi_WriteIB`, `Spi_ReadIB`, `Spi_SyncTransmit`, `Spi_ASyncTransmit`, and `Spi_MainFunction_Handling` now exist as the public SPI API draft.
+`Spi_SetAsyncMode` and `Spi_Cancel` are now implemented for the current polling async backend.
 `Spi_ASyncTransmit(SPI_SEQUENCE_2)` with SPI2 EB channels has been hardware-tested successfully.
-The current main checkpoint tests interruptible/preempt behavior by starting `SPI_SEQUENCE_0` and queueing `SPI_SEQUENCE_3` from `Job0` notification.
+The current active manual test is selected through `src/app/test_scenarios/mod.rs`.
 MCP2515 CAN frame bring-up is paused because the remaining failure is on the CAN physical/ACK side.
 ```
 
 ## Next Work
 
 ```text
-Use the SPI3 interruptible/preempt main test as the current checkpoint.
-Finish the remaining SPI public APIs and cleanup before moving back to ADC.
+Use the manual test scenarios as the SPI checkpoint archive.
+Return to ADC AUTOSAR-style API cleanup next.
 Only after the SPI API is stable, reconnect MCP2515 through transaction/job/sequence style SPI calls.
 ```

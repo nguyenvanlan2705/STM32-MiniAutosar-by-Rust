@@ -1,12 +1,11 @@
 #![allow(dead_code)]
 
+use crate::app::test_scenarios::spi_interruptible_preempt::spi_job0_notification_preemptible;
+use crate::mcal::dio::dio_type::Dio_ChannelType;
 use crate::mcal::spi::spi_internal_type::{
     SPIBaudRatePrescalerType, SPIClockPhaseType, SPIClockPolarityType, SPIDataFrameFormatType,
     SPIFrameFormatType, SPIFrameModeType, SPIMasterStatus, SPIModeType, SPINSSControlType,
 };
-use core::sync::atomic::{AtomicBool, AtomicU8};
-
-use crate::mcal::dio::dio_type::Dio_ChannelType;
 use crate::mcal::spi::spi_type::{
     Spi_AsyncByteState, Spi_AsyncModeType, Spi_AsyncRuntime, Spi_BufferChannelType, Spi_BufferType,
     Spi_ChannelConfigSet, Spi_ChannelConfigType, Spi_ChannelResultType, Spi_ChannelType,
@@ -17,6 +16,7 @@ use crate::mcal::spi::spi_type::{
 };
 use crate::register::gpio_type::Dio_LevelType;
 use crate::register::spi_type::SPINumberType;
+use core::sync::atomic::{AtomicBool, AtomicU8};
 
 pub const SPI_INTERNAL_HW_UNIT_COUNT: usize = 3;
 
@@ -71,12 +71,10 @@ pub const SPI_SEQUENCE_1_JOB_REFS: &[Spi_JobType] = &[SPI_JOB_0];
 pub const SPI_SEQUENCE_2_JOB_REFS: &[Spi_JobType] = &[SPI_JOB_1];
 pub const SPI_SEQUENCE_3_JOB_REFS: &[Spi_JobType] = &[SPI_JOB_2];
 
-pub fn spi_job0_notification() {
-    let _ = crate::mcal::spi::spi::Spi_ASyncTransmit(SPI_SEQUENCE_3);
-}
-
 pub static mut SPI_GLOBAL_STATUS: Spi_StatusType = Spi_StatusType::SPI_UNINIT; // Global status for SPI driver, can be used for error handling or state tracking
-pub static mut SPI_INITIALED: Spi_InitStatusType = Spi_InitStatusType::SPI_UNINIT;
+pub static mut SPI_INITIALED: Spi_InitStatusType = Spi_InitStatusType::SPI_UNINIT; // Initialization status for SPI driver, can be used to check if the driver is initialized
+pub static mut SPI_ASYNC_MODE: Option<Spi_AsyncModeType> = None; // Asynchronous mode for SPI driver, can be used to configure the driver for interrupt or polling mode
+
 pub static SPI_IS_ERROR: AtomicBool = AtomicBool::new(false); // Flag to indicate if an error has occurred in the SPI driver
 pub static mut SPI_IB_TX_BUFFER: [[AtomicU8; 16]; SPI_IB_CHANNEL_COUNT] =
     [const { [const { AtomicU8::new(0) }; 16] }; SPI_IB_CHANNEL_COUNT]; // Internal buffer for SPI channels, can be used for data transfer
@@ -308,7 +306,7 @@ pub const SPI_JOB_CONFIG: Spi_JobConfigSet = Spi_JobConfigSet {
             hw_unit_ref: SPINumberType::SPI1,
             cs_active_level: Dio_LevelType::LOW,
             cs_channel: Some(Dio_ChannelType::Mcp2515Cs_1),
-            job_notification: Some(spi_job0_notification),
+            job_notification: Some(spi_job0_notification_preemptible),
         },
         Spi_JobConfigType {
             job_id: SPI_JOB_1,
@@ -362,10 +360,10 @@ pub const SPI_SEQUENCE_CONFIG: Spi_SequenceConfigSet = Spi_SequenceConfigSet {
 pub const SPI_GENERAL_CONFIG: Spi_GeneralConfigType = Spi_GeneralConfigType {
     max_job_priority: 3,
     mainfunction_period_ms: 10,
-    spi_cancel_enabled: false,
+    spi_cancel_enabled: true,
     spi_version_info_api: false,
     spi_dev_error_detect: false,
-    spi_interruptible_seq_allowed: false,
+    spi_interruptible_seq_allowed: true,
 };
 
 pub const SPI_CONFIG: Spi_ConfigType = Spi_ConfigType {

@@ -2,11 +2,11 @@
 #![allow(non_snake_case)]
 
 use crate::mcal::cfg::spi_cfg::{
-    SPI_ASYNC_RUNTIME, SPI_CHANNEL_COUNT, SPI_CHANNEL_RESULT, SPI_CONFIG_PTR,
-    SPI_EB_CHANNEL_BUFFER, SPI_EB_CHANNEL_COUNT, SPI_GLOBAL_STATUS, SPI_HW_UNIT_STATES,
-    SPI_IB_CHANNEL_COUNT, SPI_IB_LENGTH, SPI_IB_RX_BUFFER, SPI_IB_TX_BUFFER, SPI_INITIALED,
-    SPI_IS_ERROR, SPI_JOB_COUNT, SPI_JOBS_RESULTS, SPI_NUMBER_OF_HW_UNITS, SPI_SEQUENCE_COUNT,
-    SPI_SEQUENCE_QUEUE, SPI_SEQUENCES_RESULTS,
+    SPI_ASYNC_MODE, SPI_ASYNC_RUNTIME, SPI_CHANNEL_COUNT, SPI_CHANNEL_RESULT, SPI_CONFIG_PTR,
+    SPI_EB_CHANNEL_BUFFER, SPI_EB_CHANNEL_COUNT, SPI_GENERAL_CONFIG, SPI_GLOBAL_STATUS,
+    SPI_HW_UNIT_STATES, SPI_IB_CHANNEL_COUNT, SPI_IB_LENGTH, SPI_IB_RX_BUFFER, SPI_IB_TX_BUFFER,
+    SPI_INITIALED, SPI_IS_ERROR, SPI_JOB_COUNT, SPI_JOBS_RESULTS, SPI_NUMBER_OF_HW_UNITS,
+    SPI_SEQUENCE_COUNT, SPI_SEQUENCE_QUEUE, SPI_SEQUENCES_RESULTS,
 };
 use crate::mcal::dio::dio_writechannel;
 use crate::mcal::dio_type::Dio_ChannelType;
@@ -17,10 +17,10 @@ use crate::mcal::spi::spi_internal::{
 use crate::mcal::spi::spi_internal_type::SPIClockPolarityType;
 use crate::mcal::spi::spi_type::{
     Spi_AsyncByteState, Spi_AsyncModeType, Spi_AsyncRuntime, Spi_BufferChannelType, Spi_BufferType,
-    Spi_ChannelConfigType, Spi_ChannelResultType, Spi_ChannelType, Spi_ConfigType, Spi_HWUnitType,
-    Spi_HwUnitConfig, Spi_HwUnitStateType, Spi_InitStatusType, Spi_JobConfigType,
-    Spi_JobResultType, Spi_JobType, Spi_ReturnType, Spi_SeqResultType, Spi_SequenceConfigType,
-    Spi_SequenceType, Spi_StatusType,
+    Spi_ChannelConfigType, Spi_ChannelResultType, Spi_ChannelType, Spi_ConfigType,
+    Spi_GeneralConfigType, Spi_HWUnitType, Spi_HwUnitConfig, Spi_HwUnitStateType,
+    Spi_InitStatusType, Spi_JobConfigType, Spi_JobResultType, Spi_JobType, Spi_ReturnType,
+    Spi_SeqResultType, Spi_SequenceConfigType, Spi_SequenceType, Spi_StatusType,
 };
 use crate::register::gpio_type::Dio_LevelType;
 use crate::register::spi::{
@@ -88,6 +88,7 @@ pub fn Spi_Init(config: *const Spi_ConfigType) {
             }
 
             Spi_SetGlobalStatus(Spi_StatusType::SPI_IDLE);
+            SPI_ASYNC_MODE = Some(Spi_AsyncModeType::SPI_ASYNC_MODE_POLLING);
             Spi_SetError(false);
             SPI_INITIALED = Spi_InitStatusType::SPI_INIT;
         }
@@ -1175,8 +1176,25 @@ fn Spi_TrySwitchToHigherPrioritySequence(active_sequence: Spi_SequenceType) -> b
     Spi_ResumeSequence(next_sequence);
     true
 }
+
+fn Spi_IsSequenceInterruptible(sequence_cfg: &Spi_SequenceConfigType) -> bool {
+    if !sequence_cfg.interruptible {
+        return false;
+    }
+
+    let general_config = match Spi_GetGeneralConfig() {
+        Some(config) => config,
+        None => return false,
+    };
+
+    general_config.spi_interruptible_seq_allowed
+}
+
 pub fn Spi_MainFunction_Handling() {
     if !Spi_CheckInit() {
+        return;
+    }
+    if Spi_GetAsyncMode() != Some(Spi_AsyncModeType::SPI_ASYNC_MODE_POLLING) {
         return;
     }
     if Spi_GetStatus() != Spi_StatusType::SPI_BUSY {
@@ -1314,7 +1332,7 @@ pub fn Spi_MainFunction_Handling() {
             let job_index_after =
                 unsafe { SPI_ASYNC_RUNTIME[active_sequence_id as usize].job_index };
             if job_index_after < sequence_cfg.job_refs.len() {
-                if sequence_cfg.interruptible
+                if Spi_IsSequenceInterruptible(sequence_cfg)
                     && Spi_TrySwitchToHigherPrioritySequence(active_sequence_id)
                 {
                     return;
@@ -1325,4 +1343,101 @@ pub fn Spi_MainFunction_Handling() {
             Spi_FinishAsyncSequence(active_sequence_id, sequence_cfg);
         }
     };
+}
+pub fn Spi_SetAsyncMode(mode: Spi_AsyncModeType) -> Spi_ReturnType {
+    if !Spi_CheckInit() {
+        return Spi_ReturnType::SPI_E_NOT_OK;
+    }
+    if mode != Spi_AsyncModeType::SPI_ASYNC_MODE_POLLING {
+        // Only polling mode is supported in this implementation
+        return Spi_ReturnType::SPI_E_NOT_OK;
+    }
+    unsafe {
+        SPI_ASYNC_MODE = Some(mode);
+    }
+    Spi_ReturnType::SPI_E_OK
+}
+fn Spi_GetAsyncMode() -> Option<Spi_AsyncModeType> {
+    if !Spi_CheckInit() {
+        return None;
+    }
+
+    unsafe { SPI_ASYNC_MODE }
+}
+fn Spi_GetGeneralConfig() -> Option<Spi_GeneralConfigType> {
+    Some(SPI_GENERAL_CONFIG)
+}
+pub fn Spi_Cancel(sequence: Spi_SequenceType) -> Spi_ReturnType {
+    if !Spi_CheckInit() {
+        return Spi_ReturnType::SPI_E_NOT_OK;
+    }
+    if sequence as usize >= SPI_SEQUENCE_COUNT {
+        return Spi_ReturnType::SPI_E_NOT_OK;
+    }
+    // if spi_cancel_enabled is false, return not ok
+    let general_config = match Spi_GetGeneralConfig() {
+        Some(cfg) => cfg,
+        None => return Spi_ReturnType::SPI_E_NOT_OK,
+    };
+    if !general_config.spi_cancel_enabled {
+        return Spi_ReturnType::SPI_E_NOT_OK;
+    }
+    //if sequence is not in queue, return not ok
+    unsafe {
+        let mut found = false;
+        for index in 0..SPI_SEQUENCE_COUNT {
+            if SPI_SEQUENCE_QUEUE[index].sequence_id == sequence {
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return Spi_ReturnType::SPI_E_NOT_OK;
+        }
+        // if byte is started return not ok
+        if let Some(runtime) = Spi_GetSequenceRuntime(sequence) {
+            let byte_state = runtime.byte_state;
+            if byte_state == Spi_AsyncByteState::SPI_BYTE_STARTED {
+                return Spi_ReturnType::SPI_E_NOT_OK;
+            }
+            // if sequence is active and byte is idle, cancel the sequence and reset runtime
+            if runtime.active_sequence == Some(sequence)
+                && byte_state == Spi_AsyncByteState::SPI_BYTE_IDLE
+            {
+                Spi_RemoveSequenceFromQueue(sequence);
+                Spi_SetSequenceResult(sequence, Spi_SeqResultType::SPI_SEQ_CANCELLED);
+                // deactivate CS if any
+                if let Some(sequence_cfg) = Spi_GetSequenceConfig(sequence) {
+                    if let Some(job_id) = sequence_cfg.job_refs.get(runtime.job_index) {
+                        if let Some(job_cfg) = Spi_GetJobConfig(*job_id) {
+                            if let Some(cs_channel) = job_cfg.cs_channel {
+                                Spi_DeactivateCS(cs_channel, job_cfg.cs_active_level);
+                            }
+                        }
+                    }
+                }
+                Spi_ResetSequenceRuntime(sequence);
+                // set global status to idle if no other sequences are queued
+                if Spi_GetSequenceFromQueue().is_none() {
+                    Spi_SetGlobalStatus(Spi_StatusType::SPI_IDLE);
+                } else {
+                    Spi_SetGlobalStatus(Spi_StatusType::SPI_BUSY);
+                }
+                return Spi_ReturnType::SPI_E_OK;
+            }
+            // if sequence is queued but not active, remove it from queue and reset runtime
+            if runtime.active_sequence != Some(sequence) {
+                Spi_RemoveSequenceFromQueue(sequence);
+                Spi_ResetSequenceRuntime(sequence);
+                Spi_SetSequenceResult(sequence, Spi_SeqResultType::SPI_SEQ_CANCELLED);
+                if Spi_GetSequenceFromQueue().is_none() {
+                    Spi_SetGlobalStatus(Spi_StatusType::SPI_IDLE);
+                } else {
+                    Spi_SetGlobalStatus(Spi_StatusType::SPI_BUSY);
+                }
+                return Spi_ReturnType::SPI_E_OK;
+            }
+        }
+    }
+    return Spi_ReturnType::SPI_E_NOT_OK;
 }

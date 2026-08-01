@@ -16,6 +16,7 @@ pub type Spi_NumberOfDataType = u16;
 pub type Spi_JobType = u8;
 pub type Spi_SequenceType = u8;
 pub type Spi_HWUnitType = SPINumberType;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spi_ReturnType {
     SPI_E_OK,
@@ -161,7 +162,7 @@ pub struct Spi_HwUnitStateType {
     pub current_sequence: Option<Spi_SequenceType>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spi_AsyncByteState {
     SPI_BYTE_IDLE,
     SPI_BYTE_STARTED,
