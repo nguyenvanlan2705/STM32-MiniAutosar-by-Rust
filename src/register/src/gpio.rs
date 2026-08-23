@@ -15,9 +15,17 @@ pub fn get_port_register(port: PORT) -> *mut PortRegister {
         PORT::C => 0x4002_0800 as *mut PortRegister,
         PORT::D => 0x4002_0C00 as *mut PortRegister,
         PORT::E => 0x4002_1000 as *mut PortRegister,
+        #[cfg(feature = "stm32f407")]
         PORT::F => 0x4002_1400 as *mut PortRegister,
+        #[cfg(feature = "stm32f407")]
         PORT::G => 0x4002_1800 as *mut PortRegister,
         PORT::H => 0x4002_1C00 as *mut PortRegister,
+        #[cfg(feature = "stm32f407")]
+        PORT::I => 0x4002_2000 as *mut PortRegister,
+        #[cfg(feature = "stm32f407")]
+        PORT::J => 0x4002_2400 as *mut PortRegister,
+        #[cfg(feature = "stm32f407")]
+        PORT::K => 0x4002_2800 as *mut PortRegister,
     }
 }
 pub fn port_write_mode(

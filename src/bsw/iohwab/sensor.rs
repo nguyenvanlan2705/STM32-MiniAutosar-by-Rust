@@ -5,13 +5,14 @@ use crate::bsw::cfg::iohwab_sensor_cfg::{SENSOR_CONFIG, SENSOR_COUNT};
 use crate::bsw::iohwab::iohwab_type::{
     IoHwAb_ReturnType, IoHwAb_SensorConfig, SensorStatusType, SensorType,
 };
-use crate::mcal::adc::{
-    adc_is_conversion_complete, adc_read_conversion_result, adc_start_conversion,
-};
-use crate::mcal::adc_type::ADCReturnType;
-use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
+use crate::mcal::adc::adc::{Adc_GetGroupStatus, Adc_ReadGroup, Adc_SetupResultBuffer, Adc_StartGroupConversion};
+use crate::mcal::adc_type::{Adc_ReturnType, Adc_StatusType};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, Ordering};
 
 static SENSOR_VALUE_TABLE: [AtomicU16; SENSOR_COUNT] = [const { AtomicU16::new(0) }; SENSOR_COUNT];
+static SENSOR_BUFFER_CONFIGURED: [AtomicBool; SENSOR_COUNT] =
+    [const { AtomicBool::new(false) }; SENSOR_COUNT];
+static mut ADC_RESULT_BUFFER: [u16; SENSOR_COUNT] = [0; SENSOR_COUNT];
 
 static SENSOR_STATUS_TABLE: [AtomicU8; SENSOR_COUNT] =
     [const { AtomicU8::new(SensorStatusType::SENSOR_IDLE as u8) }; SENSOR_COUNT];
@@ -23,18 +24,23 @@ fn iohwab_get_sensor_value_by_index(index: usize) -> u16 {
     SENSOR_VALUE_TABLE[index].load(Ordering::Relaxed)
 }
 fn iohwab_get_sensor_cfg(sensor: SensorType) -> Option<&'static IoHwAb_SensorConfig> {
-    for config in SENSOR_CONFIG.iter() {
+    let mut index = 0;
+    while index < SENSOR_CONFIG.len() {
+        let config = &SENSOR_CONFIG[index];
         if config.sensor_id == sensor {
             return Some(config);
         }
+        index += 1;
     }
     None
 }
 fn iohwab_get_sensor_index(sensor: SensorType) -> Option<usize> {
-    for (index, config) in SENSOR_CONFIG.iter().enumerate() {
-        if config.sensor_id == sensor {
+    let mut index = 0;
+    while index < SENSOR_CONFIG.len() {
+        if SENSOR_CONFIG[index].sensor_id == sensor {
             return Some(index);
         }
+        index += 1;
     }
     None
 }
@@ -67,8 +73,19 @@ fn iohwab_sensor_start_measurement(sensor: SensorType) {
             // If the sensor is in error state, we can choose to reset it or handle it differently
             iohwab_adc_error_recovery_procedure(cfg.index);
         }
-        adc_start_conversion(cfg.adc_channel as u8);
-        sensor_set_status_by_index(cfg.index, SensorStatusType::SENSOR_CONVERTING);
+        if !SENSOR_BUFFER_CONFIGURED[cfg.index].load(Ordering::Acquire) {
+            let buffer = unsafe { core::ptr::addr_of_mut!(ADC_RESULT_BUFFER[cfg.index]) };
+            if Adc_SetupResultBuffer(cfg.adc_group, buffer) != Adc_ReturnType::ADC_E_OK {
+                sensor_set_status_by_index(cfg.index, SensorStatusType::SENSOR_ERROR);
+                return;
+            }
+            SENSOR_BUFFER_CONFIGURED[cfg.index].store(true, Ordering::Release);
+        }
+        if Adc_StartGroupConversion(cfg.adc_group) == Adc_ReturnType::ADC_E_OK {
+            sensor_set_status_by_index(cfg.index, SensorStatusType::SENSOR_CONVERTING);
+        } else {
+            sensor_set_status_by_index(cfg.index, SensorStatusType::SENSOR_ERROR);
+        }
     }
 }
 
@@ -78,25 +95,30 @@ fn iohwab_sensor_poll_measurement(sensor: SensorType) {
         let index = cfg.index;
         let status = sensor_get_status_by_index(index);
         if status == SensorStatusType::SENSOR_CONVERTING {
-            let st_complete = adc_is_conversion_complete();
-            if st_complete == ADCReturnType::ADC_E_OK {
-                let mut data: u16 = 0;
-                let st_read = adc_read_conversion_result(&mut data);
-                if st_read == ADCReturnType::ADC_E_OK {
-                    iohwab_save_sensor_value_by_index(index, data);
-                    sensor_set_status_by_index(index, SensorStatusType::SENSOR_COMPLETE);
-                } else {
-                    sensor_set_status_by_index(index, SensorStatusType::SENSOR_ERROR);
+            match Adc_GetGroupStatus(cfg.adc_group) {
+                Some(Adc_StatusType::ADC_COMPLETED)
+                | Some(Adc_StatusType::ADC_STREAM_COMPLETED) => {
+                    let mut data: u16 = 0xffff;
+                    if Adc_ReadGroup(cfg.adc_group, &mut data)
+                    == Adc_ReturnType::ADC_E_OK {
+                        iohwab_save_sensor_value_by_index(index, data);
+                        sensor_set_status_by_index(index, SensorStatusType::SENSOR_COMPLETE);
+                    }
+                    else{
+                        sensor_set_status_by_index(index, SensorStatusType::SENSOR_ERROR);
+                    }
                 }
-            } else {
-                return; // Still converting, do nothing
+                Some(Adc_StatusType::ADC_BUSY) => {}
+                _ => sensor_set_status_by_index(index, SensorStatusType::SENSOR_ERROR),
             }
         }
     }
 }
 
 pub fn iohwab_sensor_mainfunction() {
-    for cfg in SENSOR_CONFIG.iter() {
+    let mut index = 0;
+    while index < SENSOR_CONFIG.len() {
+        let cfg = &SENSOR_CONFIG[index];
         let status = sensor_get_status_by_index(cfg.index);
         match status {
             SensorStatusType::SENSOR_IDLE => {
@@ -113,6 +135,7 @@ pub fn iohwab_sensor_mainfunction() {
                 iohwab_adc_error_recovery_procedure(cfg.index);
             }
         }
+        index += 1;
     }
 }
 pub fn iohwab_sensor_read_latest_value(sensor: SensorType, data: &mut u16) -> IoHwAb_ReturnType {

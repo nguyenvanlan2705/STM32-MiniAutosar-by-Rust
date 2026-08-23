@@ -13,7 +13,6 @@ use crate::bsw::{
     cfg::comm_cfg::ComMUser,
     management::comm::{comm::comm_requestcommode, comm_type::ComMRequestedMode},
 };
-
 pub fn main() -> ! {
     scheduler_oneshot_task();
     comm_requestcommode(ComMUser::APP_GPIO, ComMRequestedMode::FULL_COMMUNICATION);

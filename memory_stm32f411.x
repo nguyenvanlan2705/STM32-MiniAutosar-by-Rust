@@ -1,3 +1,6 @@
+/*
+Memory Map for STM32F411
+*/
 MEMORY
 {
     FLASH : ORIGIN = 0x08000000, LENGTH = 512K

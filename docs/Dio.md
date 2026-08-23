@@ -45,6 +45,18 @@ Dio_WriteChannelGroup now preserves bits outside the group mask.
 It reads ODR, clears only group bits, inserts the shifted value, then writes the new port value through ODR.
 ```
 
+### STM32F407 Hardware Checkpoint
+
+The current DIO channel path works on the STM32F407 variant after `Port_Init` configures GPIOD. Logical LED output channels mapped to PD12..PD15 reach the physical outputs successfully.
+
+Validated boundary:
+
+```text
+Dio logical channel -> configured PORT/PIN -> GPIO BSRR/ODR -> STM32F407 output
+```
+
+This checkpoint validates the Port/DIO output path. It does not yet claim validation of EXTI input, alternate functions, or native CAN.
+
 Current channel group write flow:
 
 ```text

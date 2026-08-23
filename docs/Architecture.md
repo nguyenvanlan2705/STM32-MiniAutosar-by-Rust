@@ -59,7 +59,9 @@ Register Layer
 Startup / Vector Table
     |
     v
-STM32F411 Hardware
+Hardware Variant
+    +-- STM32F407 (current default; Port/Dio hardware-validated)
+    +-- STM32F411 (preserved variant)
 ```
 
 Current source layout keeps stable public module names while grouping files physically:
@@ -79,8 +81,9 @@ src/bsw/management   management modules such as ComM
 
 ## Current Active Runtime Flow
 
-The code path currently compiled and exercised by `main.rs` is still a MCP2515/CAN debug loop, but CAN physical bring-up is now parked.
-The next architecture focus is SPI and ADC MCAL cleanup toward AUTOSAR-style APIs.
+`main.rs` performs common one-shot initialization and then dispatches the manual hardware
+scenario selected in `src/app/test_scenarios/mod.rs`. For the default STM32F407 variant,
+the active scenario is currently native bxCAN1 silent internal loopback.
 
 One-shot initialization still goes through the scheduler service:
 
@@ -103,41 +106,24 @@ scheduler_oneshot_task()
     +-- can_init(&CAN_CONFIG)
 ```
 
-After one-shot init, the current `main.rs` does not run the normal scheduler loop.
-It still contains a small CAN/MCP2515 state machine used for logic analyzer validation:
+After one-shot init, `main.rs` delegates test ownership instead of containing peripheral
+test logic:
 
 ```text
-MCP2515_1 / CAN controller 0
-    |
-    v
-raw MCP2515 TXB0 load + RTS, ID 0x123, payload 00..07
-    |
-    v
-CAN bus through TJA1050 transceivers
-    |
-    v
-MCP2515_2 / CAN controller 1
-    |
-    v
-poll CANINTF
-    |
-    +-- RX0IF/RX1IF clear: keep waiting
-    |
-    +-- RX0IF/RX1IF set:
-          read RXB0D0/RXB1D0
-          compare payload
-          clear matching RX flag
-          raw MCP2515 TXB0 response, ID 0x321, payload 55
+main
+-> scheduler_oneshot_task
+-> comm_requestcommode
+-> test_scenarios::run_active_test
+-> can_internal_loopback::run (STM32F407 active selection)
 ```
 
 Current CAN checkpoint:
 
 ```text
-SPI register access to both MCP2515 modules works.
-MCP2515_1 accepts header/data/RTS.
-After RTS, MCP2515_1 reports TXB0CTRL = 0x18 and TEC = 24.
-MCP2515_2 remains configured correctly but does not set RX flags.
-The remaining issue is treated as physical CAN/no-ACK bring-up, not the next software architecture priority.
+native bxCAN1 initialization and silent internal loopback pass on STM32F407
+standard ID 0x123, DLC 8, payload 01..08 are verified through FIFO0
+PB8/CAN1_RX uses an internal pull-up during transceiver-less bring-up
+the older external MCP2515 physical-bus path remains parked
 ```
 
 The earlier application scheduler flow is still documented below as the intended BSW/application direction:
@@ -229,9 +215,9 @@ scheduler 10 ms runnable
     v
 iohwab_sensor_mainfunction()
     |
-    +-- IDLE: start ADC conversion for configured sensor channel
+    +-- IDLE: setup result buffer once and start configured ADC group
     |
-    +-- CONVERTING: check EOC once, read DR only when conversion is complete
+    +-- CONVERTING: observe MCAL group status; Adc_ReadGroup on COMPLETED
     |
     +-- COMPLETE: keep latest raw value for IoIf/App
     |
@@ -247,13 +233,64 @@ IoHwAb Sensor returns cached latest ADC value
 
 The ADC path is intentionally non-blocking. The scheduler runnable does not wait in a loop for conversion completion.
 
-## Current Build Status
-
-The project currently passes:
+ADC MCAL owns the hardware conversion lifecycle:
 
 ```text
-cargo check --target thumbv7em-none-eabihf
+SetupResultBuffer -> IDLE -> StartGroupConversion -> BUSY
+BUSY -> MainFunction/EOC -> COMPLETED -> ReadGroup -> IDLE
+BUSY -> StopGroupConversion -> abort ADC1 + preserve buffer -> IDLE
 ```
+
+IoHwAb references a logical `Adc_GroupType`; ADC channel 8, SQR registers, EOC handling, result-buffer writes, and ADC1 ownership remain below the MCAL boundary.
+
+## Current Build Status
+
+Cargo features select the PAC, memory map, and peripheral interrupt table for one MCU variant. Commands must be run from the repository directory containing `Cargo.toml`.
+
+```powershell
+# STM32F407 (default)
+cargo build
+
+# STM32F411
+cargo build --no-default-features --features stm32f411
+```
+
+Both commands currently build successfully. GPIO and SPI enums use MCU features to expose only the instances available on the selected target.
+
+Reviewed ADC/SPI/USART register boundary:
+
+| Peripheral | Base address | STM32F407 | STM32F411 | Current driver scope |
+|---|---:|---:|---:|---|
+| ADC1 | `0x4001_2000` | Yes | Yes | Supported, shared address |
+| ADC2 | `0x4001_2100` | Yes | No | Not yet modeled by MCAL |
+| ADC3 | `0x4001_2200` | Yes | No | Not yet modeled by MCAL |
+| ADC common | `0x4001_2300` | Yes | Yes | Shared address; not yet separated in register API |
+| SPI1 | `0x4001_3000` | Yes | Yes | Supported, shared address |
+| SPI2 | `0x4000_3800` | Yes | Yes | Supported, shared address |
+| SPI3 | `0x4000_3C00` | Yes | Yes | Supported, shared address |
+| SPI4 | `0x4001_3400` | No | Yes | Register capability exposed only for F411 |
+| SPI5 | `0x4001_5000` | No | Yes | Not yet modeled by MCAL |
+| USART1 | `0x4001_1000` | Yes | Yes | Supported, shared address |
+| USART2 | `0x4000_4400` | Yes | Yes | Supported, shared address |
+| USART6 | `0x4001_1400` | Yes | Yes | Supported, shared address |
+| USART3 | `0x4000_4800` | Yes | No | Not yet modeled by MCAL/BSW buffers |
+| UART4 | `0x4000_4C00` | Yes | No | Not yet modeled by MCAL/BSW buffers |
+| UART5 | `0x4000_5000` | Yes | No | Not yet modeled by MCAL/BSW buffers |
+
+Base addresses for the peripherals already supported by MCAL do not change between F407 and F411. Variant handling is required for peripheral availability, not for those shared addresses.
+
+Current STM32F407 hardware checkpoint:
+
+```text
+shared Reset/core exceptions -> STM32F407 vector table -> main
+Mcu/Port initialization -> GPIOD PD12..PD15 output configuration
+Dio logical LED channels -> physical LED output
+```
+
+Port and DIO work on the STM32F407 target. Native bxCAN1 register access, initialization,
+accept-all filtering, TX mailbox handling, and silent internal loopback have also been
+hardware-validated. The loopback scenario is isolated under `src/app/test_scenarios`;
+production-style native CAN configuration and MCAL API integration remain the next layer.
 
 `target/` build output is ignored through the root `.gitignore`.
 

@@ -28,6 +28,7 @@ pub fn r_spi_enable_peripheral_clock(spi_number: SPINumberType) {
                     core::ptr::read_volatile(&rcc.rcc_apb1enr) | (1 << 15),
                 ); // Enable SPI3 clock
             }
+            #[cfg(feature = "stm32f411")]
             SPINumberType::SPI4 => {
                 core::ptr::write_volatile(
                     &mut rcc.rcc_apb2enr,

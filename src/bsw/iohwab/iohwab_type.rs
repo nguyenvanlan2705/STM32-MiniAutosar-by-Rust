@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 #![allow(non_camel_case_types)]
-use crate::mcal::adc_type::ADCChannelType;
+use crate::mcal::adc_type::Adc_GroupType;
 
 // src/bsw/iohwab/iohwab_type.rs
 // Định nghĩa các loại dữ liệu và cấu trúc cho I/O Hardware Abstraction Layer (IOHWAB)
@@ -46,7 +46,7 @@ pub enum SensorStatusType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IoHwAb_SensorConfig {
     pub sensor_id: SensorType,
-    pub adc_channel: ADCChannelType,
+    pub adc_group: Adc_GroupType,
     pub index: usize,
 }
 pub struct IoHwAb_SensorConfigType {

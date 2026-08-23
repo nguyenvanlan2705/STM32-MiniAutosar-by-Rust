@@ -1,125 +1,153 @@
 #![allow(dead_code)]
 #![allow(non_camel_case_types)]
 
+
+pub type Adc_ChannelType = u8;
+pub type Adc_GroupType = u8;
+pub type Adc_ValueGroupType = u16;
+pub type Adc_ConversionTimeType = u8;
+pub type Adc_SamplingTimeType = u8;
+pub type Adc_ResolutionType = u8;
+pub type Adc_GroupPriorityType = u8;
+pub type Adc_StreamNumSampleType = u8;
+pub type Adc_HwTriggerTimerType = u16;
+pub type Adc_ResultRegType = u8;
+pub type Adc_PrescaleType = u8;
+pub type Adc_PowerStateType = u8;
+pub type Adc_HwChannelType = u8;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ADCReturnType {
+pub enum Adc_ReturnType {
     ADC_E_OK,
     ADC_E_NOT_OK,
-    ADC_E_TIMEOUT,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ADCResolutionType {
-    ADC_RESOLUTION_12BIT = 0,
-    ADC_RESOLUTION_10BIT = 1,
-    ADC_RESOLUTION_8BIT = 2,
-    ADC_RESOLUTION_6BIT = 3,
+pub enum Adc_HwUnitType {
+    ADC_HW_UNIT_1,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ADCAlignmentType {
-    ADC_ALIGNMENT_RIGHT = 0,
-    ADC_ALIGNMENT_LEFT = 1,
+pub enum Adc_StatusType {
+    ADC_IDLE,
+    ADC_BUSY,
+    ADC_COMPLETED,
+    ADC_STREAM_COMPLETED,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ADCModeType {
-    ADC_MODE_SINGLE = 0,
-    ADC_MODE_CONTINUOUS = 1,
+pub enum Adc_TriggerSourceType {
+    ADC_TRIGG_SRC_SW,
+    ADC_TRIGG_SRC_HW,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ADCTriggerSourceType {
-    ADC_TRIGGER_SOFTWARE = 0,
-    ADC_TRIGGER_TIMER1_CC1 = 1,
-    ADC_TRIGGER_TIMER1_CC2 = 2,
-    ADC_TRIGGER_TIMER1_CC3 = 3,
-    ADC_TRIGGER_TIMER2_CC2 = 4,
-    ADC_TRIGGER_TIMER3_TRGO = 5,
-    ADC_TRIGGER_TIMER4_CC4 = 6,
-    ADC_TRIGGER_EXTI_LINE11 = 7,
+pub enum Adc_PriorityImplementationType {
+    ADC_PRIORITY_NONE,
+    ADC_PRIORITY_HW,
+    ADC_PRIORITY_SW,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ADCTriggerEdgeType {
-    ADC_TRIGGER_EDGE_RISING = 0,
-    ADC_TRIGGER_EDGE_FALLING = 1,
+pub enum Adc_GroupReplacementType {
+    ADC_GROUP_REPL_ABORT_RESTART,
+    ADC_GROUP_REPL_SUSPEND_RESUME,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ADCSequenceType {
-    ADC_SEQUENCE_1 = 0,
-    ADC_SEQUENCE_2 = 1,
-    ADC_SEQUENCE_3 = 2,
-    ADC_SEQUENCE_4 = 3,
-    ADC_SEQUENCE_5 = 4,
-    ADC_SEQUENCE_6 = 5,
-    ADC_SEQUENCE_7 = 6,
-    ADC_SEQUENCE_8 = 7,
-    ADC_SEQUENCE_9 = 8,
-    ADC_SEQUENCE_10 = 9,
-    ADC_SEQUENCE_11 = 10,
-    ADC_SEQUENCE_12 = 11,
-    ADC_SEQUENCE_13 = 12,
-    ADC_SEQUENCE_14 = 13,
-    ADC_SEQUENCE_15 = 14,
-    ADC_SEQUENCE_16 = 15,
+pub enum Adc_ChannelRangeSelectType{
+    ADC_RANGE_UNDER_LOW,
+    ADC_RANGE_BETWEEN,
+    ADC_RANGE_OVER_HIGH,
+    ADC_RANGE_ALWAYS,
+    ADC_RANGE_NOT_UNDER_LOW,
+    ADC_RANGE_NOT_BETWEEN,
+    ADC_RANGE_NOT_OVER_HIGH,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adc_ResultAlignmentType {
+    ADC_ALIGN_RIGHT,
+    ADC_ALIGN_LEFT,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adc_GroupAccessModeType {
+    ADC_ACCESS_MODE_SINGLE,
+    ADC_ACCESS_MODE_STREAMING,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adc_GroupConvModeType {
+    ADC_CONV_MODE_ONESHOT,
+    ADC_CONV_MODE_CONTINUOUS,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ADCChannelType {
-    ADC_CHANNEL_0 = 0,
-    ADC_CHANNEL_1 = 1,
-    ADC_CHANNEL_2 = 2,
-    ADC_CHANNEL_3 = 3,
-    ADC_CHANNEL_4 = 4,
-    ADC_CHANNEL_5 = 5,
-    ADC_CHANNEL_6 = 6,
-    ADC_CHANNEL_7 = 7,
-    ADC_CHANNEL_8 = 8,
-    ADC_CHANNEL_9 = 9,
-    ADC_CHANNEL_10 = 10,
-    ADC_CHANNEL_11 = 11,
-    ADC_CHANNEL_12 = 12,
-    ADC_CHANNEL_13 = 13,
-    ADC_CHANNEL_14 = 14,
+pub enum Adc_HwTriggerSignalType {
+    ADC_TRIGG_EDGE_RISING,
+    ADC_TRIGG_EDGE_FALLING,
+    ADC_TRIGG_EDGE_BOTH,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ADCSampleTimeType {
-    ADC_SAMPLE_TIME_3CYCLES = 0,
-    ADC_SAMPLE_TIME_15CYCLES = 1,
-    ADC_SAMPLE_TIME_28CYCLES = 2,
-    ADC_SAMPLE_TIME_56CYCLES = 3,
-    ADC_SAMPLE_TIME_84CYCLES = 4,
-    ADC_SAMPLE_TIME_112CYCLES = 5,
-    ADC_SAMPLE_TIME_144CYCLES = 6,
-    ADC_SAMPLE_TIME_480CYCLES = 7,
+pub enum Adc_PowerStateRequestResultType{
+    ADC_SERVICE_ACCEPTED,
+    ADC_NOT_INIT,
+    ADC_SEQUENCE_ERROR,
+    ADC_HW_FAILURE,
+    ADC_POWER_STATE_NOT_SUPP,
+    ADC_TRANS_NOT_POSSIBLE,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ADCStatusType {
-    ADC_STATUS_IDLE = 0,
-    ADC_STATUS_BUSY = 1,
-    ADC_STATUS_ERROR = 2,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ADCConversionType {
-    ADC_CONVERSION_REGULAR = 0,
-    ADC_CONVERSION_INJECTED = 1,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ADCMethodType {
-    POLLING,
-    INTERRUPT,
-    DMA,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ADC_ChannelConfig {
-    pub channel: ADCChannelType,              // ADC channel number
-    pub mode: ADCModeType,                    // ADC mode (single or continuous)
-    pub sample_time: ADCSampleTimeType,       // Sample time configuration
-    pub resolution: ADCResolutionType,        // Resolution in bits (e.g., 12, 10, 8)
-    pub alignment: ADCAlignmentType,          // Data alignment (right or left)
-    pub sequence: ADCSequenceType,            // Sequence order for regular conversions
-    pub conversion: ADCConversionType, // Whether the channel is used for injected conversions
-    pub trigger_source: ADCTriggerSourceType, // Trigger source for injected conversions
-    pub trigger_edge: ADCTriggerEdgeType, // Trigger edge (rising or falling) for injected conversions
-    pub method: ADCMethodType,            // Whether to enable interrupt for this channel
+pub enum Adc_StreamBufferModeType {
+    ADC_STREAM_BUFFER_LINEAR,
+    ADC_STREAM_BUFFER_CIRCULAR,
 }
 
-pub struct ADC_ConfigType {
-    pub channels: &'static [ADC_ChannelConfig],
+#[derive(Debug, Clone, Copy)]
+pub struct Adc_ConfigType {
+    pub general: &'static Adc_GeneralType,
+    pub config_set: &'static Adc_ConfigSetType,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct Adc_HwUnitConfigType {
+    pub hw_unit_id: Adc_HwUnitType,
+    pub prescaler: Adc_PrescaleType,
+    pub resolution: Adc_ResolutionType,
+    pub data_alignment: Adc_ResultAlignmentType,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct Adc_ConfigSetType {
+    pub hw_units: &'static [Adc_HwUnitConfigType],
+    pub groups: &'static [Adc_GroupConfigType],
+    pub channels: &'static [Adc_ChannelConfigType],
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Adc_GeneralType {
+    pub dev_error_detect: bool,
+    pub version_info_api: bool,
+    pub start_stop_group_api: bool,
+    pub read_group_api: bool,
+    pub group_notification_capability: bool,
+    pub result_alignment: Adc_ResultAlignmentType,
+    pub mainfunction_period_ms: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Adc_GroupConfigType {
+    pub group_id: Adc_GroupType,
+    pub hw_unit_ref: Adc_HwUnitType,
+    pub channel_refs: &'static [Adc_ChannelType],
+    pub conversion_mode: Adc_GroupConvModeType,
+    pub access_mode: Adc_GroupAccessModeType,
+    pub stream_num_samples: Adc_StreamNumSampleType,
+    pub stream_buffer_mode: Adc_StreamBufferModeType,
+    pub trigger_source: Adc_TriggerSourceType,
+    pub trigger_edge: Adc_HwTriggerSignalType,
+    pub notification: Option<fn()>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Adc_ChannelConfigType {
+    pub channel_id: Adc_ChannelType,
+    pub hw_channel: Adc_HwChannelType,
+    pub sample_time: Adc_SamplingTimeType,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Adc_GroupDataType {
+    pub grp_status: Adc_StatusType,
+    pub grp_active: Option<Adc_GroupType>,
+    pub grp_result_buffer: Option<*mut Adc_ValueGroupType>,
+    pub grp_result_buffer_size: usize,
 }

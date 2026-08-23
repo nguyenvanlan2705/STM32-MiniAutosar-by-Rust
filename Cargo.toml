@@ -3,10 +3,13 @@ name = "STM32MiniAutosarbyRust"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = ["stm32f407"]
+stm32f411 = ["stm32f4/stm32f411"]
+stm32f407 = ["stm32f4/stm32f407"]
+
 [dependencies]
-# default-features = false để bỏ feature "rt" của PAC (không dùng vector table
-# của cortex-m-rt nữa; startup tự viết trong src/startup).
-stm32f4 = { version = "0.16", features = ["stm32f411"], default-features = false }
+stm32f4 = { version = "0.16", default-features = false }
 
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 panic-halt = "1.0"

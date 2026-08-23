@@ -20,7 +20,6 @@ use core::sync::atomic::Ordering;
 // =========================
 // Public API
 // =========================
-
 pub fn can_init(config: *const Can_ConfigType) {
     if config.is_null() {
         return;

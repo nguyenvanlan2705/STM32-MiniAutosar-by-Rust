@@ -1,5 +1,8 @@
 #[path = "type/adc_type.rs"]
 pub mod adc_type;
+#[cfg(feature = "stm32f407")]
+#[path = "type/bxcan_type.rs"]
+pub mod bxcan_type;
 #[path = "type/clock_type.rs"]
 pub mod clock_type;
 #[path = "type/exti_type.rs"]
@@ -19,10 +22,11 @@ pub mod usart_type;
 
 #[path = "src/adc.rs"]
 pub mod adc;
+#[cfg(feature = "stm32f407")]
+#[path = "src/bxcan.rs"]
+pub mod bxcan;
 #[path = "src/clock.rs"]
 pub mod clock;
-#[path = "cfg/common.rs"]
-pub mod common;
 #[path = "src/dio.rs"]
 pub mod dio;
 #[path = "src/exti.rs"]

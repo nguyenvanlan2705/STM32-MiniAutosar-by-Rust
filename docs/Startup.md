@@ -23,8 +23,11 @@ Implemented:
 - `.bss` zero initialization.
 - `.data` copy from Flash to RAM.
 - FPU enable for Cortex-M4F.
-- Exception vector table.
-- STM32F411 interrupt vector table with 86 IRQ slots.
+- Shared Cortex-M4 exception vector table.
+- STM32F407 peripheral interrupt vector table with 82 IRQ slots (`0..81`).
+- STM32F411 peripheral interrupt vector table with 86 IRQ slots (`0..85`).
+- Cargo-feature selection between the STM32F407 and STM32F411 vector tables.
+- Variant memory selection in `build.rs`; the selected linker input is emitted as `OUT_DIR/memory.x`.
 - EXTI0 vector entry wired to `EXTI0_IRQHandler`.
 - `EXTI0_IRQHandler` dispatches to the MCAL EXTI interrupt handler.
 - EXTI1..EXTI4 vector entries are wired.
@@ -106,7 +109,7 @@ Word 17 IRQ1
 ...
 ```
 
-For STM32F411:
+For both currently supported variants, the EXTI positions used by this project are:
 
 ```text
 IRQ6  = EXTI0
@@ -130,6 +133,15 @@ IRQ23 -> EXTI9_5_IRQHandler()    -> exti_group_irq_handler(LINE5..LINE9)
 IRQ40 -> EXTI15_10_IRQHandler()  -> exti_group_irq_handler(LINE10..LINE15)
 SysTick exception -> SysTick_Handler()
 ```
+
+STM32F407-specific CAN positions are present but still use `DefaultHandler` until the CAN MCAL interrupt path is implemented:
+
+```text
+IRQ19..22 = CAN1_TX, CAN1_RX0, CAN1_RX1, CAN1_SCE
+IRQ63..66 = CAN2_TX, CAN2_RX0, CAN2_RX1, CAN2_SCE
+```
+
+Do not enable these CAN NVIC interrupts while they still point to `DefaultHandler`. A polling CAN bring-up does not require them.
 
 Current SysTick note:
 

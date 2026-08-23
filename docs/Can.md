@@ -1,9 +1,89 @@
-# CAN / MCP2515 Draft
+# CAN MCAL Bring-up
 
 ## Purpose
 
-The current CAN work is a bring-up path for two external MCP2515 CAN controllers.
-This work is currently paused while the project returns to SPI/ADC AUTOSAR-style MCAL work.
+The active CAN direction is the native bxCAN1 controller on STM32F407. The older
+two-controller MCP2515 path is retained as an external-controller draft and historical
+bring-up reference.
+
+## STM32F407 Native bxCAN Checkpoint
+
+The native register layer currently provides:
+
+```text
+CAN1/CAN2 controller register maps
+shared CAN1 filter register block
+APB1 clock enable and peripheral reset
+Initialization/Normal/Sleep mode requests and acknowledgement polling
+bit-timing and silent/loopback test-mode configuration
+filter bank mode, scale, FIFO, value/mask, and activation control
+three TX mailbox selection, header/data loading, and TXRQ control
+RQCP/TXOK/ALST/TERR status decoding
+FIFO0/FIFO1 pending count, frame read, and FIFO release
+```
+
+The hand-written register structures contain compile-time size and offset checks. This
+prevents a reserved-field error from silently moving volatile accesses to the wrong address.
+
+Current CAN1 Port mapping:
+
+```text
+PB8 -> CAN1_RX, AF9, internal pull-up
+PB9 -> CAN1_TX, AF9
+```
+
+The pull-up on PB8 is required for the current development setup without an external
+transceiver. Without it, PB8 floated low, bxCAN observed a dominant RX level, and mode
+synchronization could not complete. With a powered transceiver that always drives RXD,
+the production Port configuration may use no internal pull after hardware validation.
+
+### Hardware-validated silent loopback
+
+The manual scenario is:
+
+```text
+src/app/test_scenarios/can_internal_loopback.rs
+```
+
+It performs:
+
+```text
+enable and reset CAN1
+-> request Initialization and wait for INAK = 1
+-> PCLK1 16 MHz, BRP 2, TS1 13, TS2 2, SJW 1
+-> 500 kbit/s, 87.5% sample point
+-> select SILENT_LOOPBACK
+-> configure bank 0 as 32-bit mask, accept-all, FIFO0
+-> request Normal and wait for INAK = 0
+-> send standard ID 0x123, DLC 8, data 01 02 03 04 05 06 07 08
+-> require successful TX completion
+-> read FIFO0 and compare ID, format, DLC, and all data bytes
+```
+
+The scenario has been validated on STM32F407 with:
+
+```text
+BXCAN1_LOOPBACK_TEST_RESULT = 1 (Passed)
+```
+
+No CAN transceiver, CANH/CANL connection, or 120-ohm termination is required for internal
+loopback. The scenario lives outside MCAL so test orchestration and debugger observables do
+not become production driver state.
+
+Next native-CAN direction:
+
+```text
+move initialization parameters into generated-style CAN configuration
+-> expose the native controller through AUTOSAR Can_Init/Can_SetControllerMode/Can_Write
+-> polling TxConfirmation and RxIndication
+-> normal mode with an external transceiver and a second CAN node
+-> bus-off/error handling
+-> CAN interrupts after polling behavior is stable
+```
+
+## External MCP2515 Draft
+
+The earlier CAN work is a bring-up path for two external MCP2515 CAN controllers.
 
 It is intentionally focused on validating:
 
@@ -14,7 +94,7 @@ MCP2515_1 CAN TX -> CAN bus -> MCP2515_2 CAN RX
 MCP2515_2 CAN TX response -> CAN bus
 ```
 
-The code is not yet a complete AUTOSAR CAN stack. It is the MCAL CAN driver draft plus a test `main.rs`.
+The code is not yet a complete AUTOSAR CAN stack. It remains an MCAL CAN driver draft.
 
 ## Files
 
@@ -25,7 +105,7 @@ src/mcal/src/can.rs                CAN driver draft
 src/mcal/external/mcp2515_type.rs  MCP2515 register/type definitions
 src/mcal/external/mcp2515.rs       MCP2515 SPI command helpers
 src/mcal/cfg/mcp2515_cfg.rs        MCP2515 device config
-src/main.rs                        current MCP2515/CAN bring-up flow
+src/app/test_scenarios/            board-level hardware test flows
 ```
 
 ## Current Hardware Mapping
@@ -154,14 +234,14 @@ for each CAN controller:
 mark CAN driver initialized
 ```
 
-`main.rs` then starts both CAN controllers:
+The historical MCP2515 bring-up flow then started both CAN controllers:
 
 ```text
 can_setcontrollermode(0, CAN_T_START) -> MCP2515_1 NORMAL
 can_setcontrollermode(1, CAN_T_START) -> MCP2515_2 NORMAL
 ```
 
-## Current Main Bring-Up Flow
+## Historical MCP2515 Main Bring-Up Flow
 
 Current test direction:
 
@@ -185,7 +265,7 @@ RX handled or timeout   -> request_pending = false
 
 This is for logic analyzer validation. It is not the final CAN scheduler architecture.
 
-## Current Pause Reason
+## MCP2515 Pause Reason
 
 The SPI and MCP2515 register paths were validated:
 
@@ -229,7 +309,8 @@ EFLG = 0
 This suggests MCP2515_2 was configured correctly but did not see the incoming CAN bit stream.
 The remaining issue is therefore treated as CAN physical-layer bring-up, not a CAN driver API issue.
 
-CAN/MCP2515 work is parked until a more suitable STM32F407/native-CAN board or a more reliable CAN physical setup is available.
+MCP2515 physical-bus work remains parked. Native STM32F407 bxCAN is now available and is
+the primary development path.
 
 ## Logic Analyzer View
 
@@ -285,25 +366,25 @@ MCP_DONE
 The important rule is that CS must stay LOW for the whole MCP2515 command.
 Do not interleave another MCP transaction until the current one completes.
 
-## Current Limitations
+## MCP2515 Draft Limitations
 
 ```text
-CAN RX is still handled in the test main loop, not in Can_MainFunction_Read.
+The older MCP2515 CAN RX test flow has not been integrated into Can_MainFunction_Read.
 CAN TX completion is not yet represented as CanIf_TxConfirmation.
 Bus-off and error-state handling are not implemented.
 MCP2515 INT pins are configured but not yet used as the main RX path.
 SPI still uses direct byte-level helpers instead of AUTOSAR Channel/Job/Sequence.
-The current main is a bring-up test and should later move into CAN main functions.
+MCP2515 bring-up orchestration is no longer part of the current `main.rs` flow.
 MCP2515/TJA1050 physical CAN frame exchange is currently blocked by TXERR/no ACK behavior.
 ```
 
-## Next Work
+## Older MCP2515 Follow-up
 
 ```text
 Pause MCP2515 physical CAN debugging.
 Return to SPI AUTOSAR-style API design using the working SPI polling helper internally.
 Return to ADC AUTOSAR-style API design after SPI public API shape is clearer.
-When STM32F407/native CAN hardware is available, prefer native bxCAN bring-up over MCP2515 for the main CAN driver direction.
+Native STM32F407 bxCAN is now the primary CAN driver direction.
 Later move RX polling into Can_MainFunction_Read.
 Later move TX pending/confirmation handling into Can_MainFunction_Write.
 Later add error-state reporting from EFLG/TEC/REC or native CAN ESR/TEC/REC.

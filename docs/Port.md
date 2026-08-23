@@ -49,6 +49,18 @@ The configuration currently lives in `src/mcal/cfg/port_cfg.rs`.
 
 Port configuration is read-only runtime data. Keep it as `const` configuration, not mutable global state. For broader global/static datatype rules, see `docs/GlobalData.md`.
 
+### STM32F407 Hardware Checkpoint
+
+The existing register-level GPIO and MCAL Port path has been exercised successfully after switching the hardware variant to STM32F407. The current validated path configures PD12..PD15 as push-pull outputs and allows DIO to drive the corresponding LED channels.
+
+This confirms that the following shared layers remain usable across the F411 and F407 variants:
+
+```text
+Port configuration -> RCC GPIO clock enable -> GPIO MODER/OTYPER/OSPEEDR/PUPDR
+```
+
+Peripheral alternate-function configurations such as SPI, USART, ADC, and future CAN pins still require their own F407 hardware validation.
+
 ## AUTOSAR-like Rule
 
 ```text

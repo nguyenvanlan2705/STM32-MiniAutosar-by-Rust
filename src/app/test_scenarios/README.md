@@ -24,6 +24,24 @@ spi_interruptible_preempt.rs
 spi_cancel.rs
     Queues SPI_SEQUENCE_2 and cancels it before Spi_MainFunction_Handling() activates it.
     Expected result is SPI_SEQ_CANCELLED and SPI_IDLE.
+
+adc_sw_polling_convert.rs
+    Runs ADC group 0 as a software-triggered polling conversion on PB0 / ADC1_IN8.
+    Watch last_raw_value, completed_count, and failed_count in the debugger.
+    PB0 to GND should read near 0; PB0 to 3.3 V should read near 4095.
+
+adc_sw_polling_stop.rs
+    Tests ADC_BUSY -> Stop -> ADC_IDLE and verifies that the registered result buffer survives Stop.
+    Also checks null SetupResultBuffer, Start without a buffer, and null ReadGroup failure paths.
+    Expected final counters: passed_count = 12 and failed_count = 0.
+
+can_internal_loopback.rs (STM32F407 only)
+    Resets and initializes native bxCAN1 in silent internal-loopback mode.
+    Sends standard ID 0x123 with payload 01 02 03 04 05 06 07 08, checks TX completion,
+    reads FIFO0, and compares the complete received frame.
+    No transceiver or CANH/CANL wiring is required. PB8/CAN1_RX must have a defined recessive
+    level; the current Port config enables its internal pull-up.
+    Expected debugger value: BXCAN1_LOOPBACK_TEST_RESULT = 1.
 ```
 
 `main.rs` should stay small:

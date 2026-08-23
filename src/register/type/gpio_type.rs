@@ -8,9 +8,17 @@ pub enum PORT {
     C,
     D,
     E,
+    #[cfg(feature = "stm32f407")]
     F,
+    #[cfg(feature = "stm32f407")]
     G,
     H,
+    #[cfg(feature = "stm32f407")]
+    I,
+    #[cfg(feature = "stm32f407")]
+    J,
+    #[cfg(feature = "stm32f407")]
+    K,
 }
 // The pin enum defines the available GPIO pins (P0 to P15).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

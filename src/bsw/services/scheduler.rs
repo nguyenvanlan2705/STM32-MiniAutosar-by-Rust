@@ -16,7 +16,8 @@ use crate::bsw::usartif::usartif_rx::{
 };
 use crate::bsw::usartif::usartif_tx::usartif_transmit;
 use crate::bsw::usartif::usartif_type::{UsartIf_PduStatus, UsartIf_ReturnType};
-use crate::mcal::adc::adc_init;
+use crate::mcal::adc::adc::{Adc_Init, Adc_MainFunction_Handling};
+use crate::mcal::cfg::adc_cfg::ADC_CONFIG;
 use crate::mcal::cfg::spi_cfg::SPI_CONFIG;
 use crate::mcal::exti::exti_init;
 use crate::mcal::mcu::mcu_get_system_tick_count;
@@ -91,6 +92,7 @@ pub fn scheduler_runnable_5ms() {
 }
 pub fn scheduler_runnable_10ms() {
     comm_mainfunction();
+    Adc_MainFunction_Handling();
     iohwab_sensor_mainfunction();
 }
 pub fn scheduler_runnable_1000ms() {
@@ -138,7 +140,7 @@ pub fn scheduler_oneshot_task() {
     ioif_init();
     comm_init();
     usart_init();
-    adc_init();
+    Adc_Init(&ADC_CONFIG);
     Spi_Init(&SPI_CONFIG);
 }
 pub fn scheduler_mainfunction() {

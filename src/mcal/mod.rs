@@ -16,6 +16,7 @@ pub mod wdg;
 pub mod external;
 
 pub mod adc_type {
+    pub use super::adc::adc_internaltype::*;
     pub use super::adc::adc_type::*;
 }
 

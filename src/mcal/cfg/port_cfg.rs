@@ -218,5 +218,25 @@ pub const PORT_CONFIG: PortConfig = PortConfig {
             pull: PULL::NONE,
             alternate_function: Dio_AlternateFunctionType::AF6, // SPI3_MOSI
         },
+        // Port config for CAN1
+        PortPinConfig {
+            port: PORT::B,
+            pin: PIN::P8,
+            mode: MODE::ALTERNATE,
+            output_type: OUTPUTTYPE::PUSHPULL,
+            output_speed: OUTPUTSPEED::VERYHIGH,
+            // Keep CAN_RX recessive while no external transceiver is attached.
+            pull: PULL::PULLUP,
+            alternate_function: Dio_AlternateFunctionType::AF9, // CAN1_RX
+        },
+        PortPinConfig {
+            port: PORT::B,
+            pin: PIN::P9,
+            mode: MODE::ALTERNATE,
+            output_type: OUTPUTTYPE::PUSHPULL,
+            output_speed: OUTPUTSPEED::VERYHIGH,
+            pull: PULL::NONE,
+            alternate_function: Dio_AlternateFunctionType::AF9, // CAN1_TX
+        },
     ],
 };

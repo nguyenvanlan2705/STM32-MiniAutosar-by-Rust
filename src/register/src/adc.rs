@@ -1,6 +1,5 @@
 #![allow(dead_code)]
 
-use crate::mcal::adc_type::ADCAlignmentType;
 use crate::register::adc_type::get_r_adc_register;
 use crate::register::rcc_type::get_rcc_register;
 
@@ -103,10 +102,10 @@ pub fn r_adc_set_sequence(sequence: &[u8]) {
         );
     }
 }
-pub fn r_adc_set_alignment(right_aligned: ADCAlignmentType) {
+pub fn r_adc_set_alignment(right_aligned: bool) {
     unsafe {
         let adc = get_r_adc_register();
-        if right_aligned == ADCAlignmentType::ADC_ALIGNMENT_RIGHT {
+        if right_aligned {
             // Set right alignment by clearing the ALIGN bit in CR2
             core::ptr::write_volatile(
                 &mut (*adc).CR2,
@@ -184,5 +183,25 @@ pub fn r_adc_disable_interrupt() {
             &mut (*adc).CR1,
             core::ptr::read_volatile(&(*adc).CR1) & !(1 << 5),
         );
+    }
+}
+
+pub fn r_adc_abort_conversion() {
+    unsafe {
+        let adc = get_r_adc_register();
+
+        // Disable ADC. On STM32F411 this aborts an ongoing regular conversion.
+        let cr2 = core::ptr::read_volatile(&(*adc).CR2);
+        core::ptr::write_volatile(&mut (*adc).CR2, cr2 & !(1 << 0));
+
+        // Ensure the peripheral write has reached the hardware.
+        let _ = core::ptr::read_volatile(&(*adc).CR2);
+
+        // Discard a pending result and clear EOC if conversion completed
+        // immediately before ADC was disabled.
+        let sr = core::ptr::read_volatile(&(*adc).SR);
+        if (sr & (1 << 1)) != 0 {
+            let _ = core::ptr::read_volatile(&(*adc).DR);
+        }
     }
 }

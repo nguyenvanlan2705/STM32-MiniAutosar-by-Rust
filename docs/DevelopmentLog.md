@@ -1298,3 +1298,133 @@ Next recommended work:
 11. Keep MCP2515/CAN physical debugging parked until STM32F407/native CAN hardware or a more reliable CAN physical setup is available.
 12. Later move MCP2515 RX handling from test `main.rs` into `Can_MainFunction_Read`.
 13. Later move TX pending/confirmation behavior into `Can_MainFunction_Write`.
+
+## Phase 24 - ADC Group Read/Stop and Buffer Contract
+
+The ADC1 polling draft now follows a logical group lifecycle rather than exposing channel-level conversion helpers to IoHwAb.
+
+Completed in this checkpoint:
+
+- Added public `Adc_SetupResultBuffer`, `Adc_StartGroupConversion`, `Adc_GetGroupStatus`, `Adc_MainFunction_Handling`, `Adc_ReadGroup`, and `Adc_StopGroupConversion` flow.
+- Logical Group IDs are resolved to runtime indices instead of assuming Group ID equals array index.
+- Groups sharing an ADC HW unit use an active-group owner.
+- Group configuration is loaded when the group becomes active; one `SWSTART` starts the configured regular sequence.
+- Polling completion reads ADC1 DR, writes the registered result buffer, releases HW ownership, and changes `ADC_BUSY` to `ADC_COMPLETED`.
+- `Adc_ReadGroup` copies the completed result to the caller and returns the one-shot group to `ADC_IDLE`.
+- `Adc_StopGroupConversion` accepts an active software-triggered group, aborts ADC1, clears a pending result, releases ownership, and returns the group to `ADC_IDLE`.
+- Stop preserves the registered result buffer so the group can restart without a second setup call.
+- IoHwAb Sensor now references a logical ADC group and consumes completed data through `Adc_ReadGroup`.
+- Added `AdcSwPollingConvert` manual hardware scenario.
+- Added `AdcSwPollingStop` scenario covering Stop/restart, stale EOC, null setup buffer, start without buffer, and null read buffer.
+
+Current intentional restriction:
+
+```text
+one ADC1 HW unit
+one channel per group
+single access mode
+software-triggered polling completion
+```
+
+Next ADC direction:
+
+```text
+hardware-validate Stop/buffer negative test
+-> DET-style service/error reporting
+-> separate generated config from mutable runtime state
+-> Adc_DeInit/reset contract
+-> multi-group arbitration test
+-> notification/interrupt completion
+-> DMA-backed multi-channel/streaming support
+```
+
+## Phase 26 - STM32F407 Hardware Variant and Port/DIO Bring-up
+
+The project now keeps STM32F411 as a separate Cargo-feature variant while using STM32F407 as the default hardware target.
+
+Completed in this checkpoint:
+
+- Added `stm32f407` and `stm32f411` Cargo features backed by the matching `stm32f4` PAC feature.
+- `build.rs` selects `memory_stm32f407.x` or `memory_stm32f411.x` and emits the selected file as `memory.x` for the shared linker script.
+- Split startup into shared reset, core exceptions, peripheral handlers, and MCU-specific vector-table modules.
+- Added the STM32F407 IRQ table, including the native CAN1 and CAN2 vector positions.
+- Preserved a separate STM32F411 IRQ table.
+- Corrected the STM32F407 memory layout to use 128 KB contiguous SRAM plus a separate 64 KB CCMRAM region.
+- Updated the probe-rs target to `STM32F407VG` for the active board.
+- Built and linked both MCU variants successfully at the initial startup/vector split checkpoint.
+- Hardware-validated the current MCAL Port initialization and DIO LED output path on STM32F407 using PD12..PD15.
+
+Current follow-up finding after extending the GPIO port enum:
+
+- Resolved the non-exhaustive STM32F411 GPIO match by making the port capability MCU-specific.
+- Kept explicit GPIO discriminants so `port as u32` continues to select the correct RCC AHB1 enable bit after feature gating.
+- STM32F407 exposes GPIO A..I; STM32F411 exposes GPIO A..E and H for these variants. GPIO J/K were removed because neither selected MCU provides them.
+- Reviewed ADC/SPI/USART base addresses against both PAC variants.
+- ADC1, SPI1/2/3, and USART1/2/6 use identical base addresses and remain shared.
+- SPI4 is now exposed only for STM32F411; using the F407 feature cannot select an unsupported SPI4 instance.
+- F407-only ADC2/3 and USART3/UART4/UART5 are documented but intentionally not exposed until their MCAL runtime state, configuration, clock, IRQ, and buffer paths exist.
+- Both STM32F407 and STM32F411 builds are clean again.
+
+Build commands from the repository root:
+
+```powershell
+# STM32F407 default variant
+cargo build
+
+# STM32F411 variant
+cargo build --no-default-features --features stm32f411
+```
+
+The repository root is `D:\STM32\Rust\MiniAutosar\STM32-MiniAutosar-by-Rust`, not its parent directory. Cargo searches the current directory and its parents for `Cargo.toml`.
+
+Next hardware direction:
+
+```text
+stable Port/DIO on STM32F407
+-> define native bxCAN register layer and configuration
+-> CAN polling initialization and loopback
+-> external transceiver/bus validation
+-> CAN interrupt handlers after polling is stable
+```
+
+## Phase 27 - STM32F407 Native bxCAN Silent Loopback
+
+Native CAN1 has completed its first hardware-validated polling checkpoint.
+
+Completed in this checkpoint:
+
+- Added the STM32F407 CAN1/CAN2 controller map and shared 28-bank filter map.
+- Added compile-time checks for control, TX mailbox, RX mailbox, filter, and full CAN1 offsets.
+- Added APB1 CAN clock enable and peripheral reset handling.
+- Added bounded Initialization entry/exit acknowledgement polling.
+- Configured 500 kbit/s from the current 16 MHz PCLK1 using BRP 2, TS1 13, TS2 2, and SJW 1.
+- Configured silent internal loopback and filter bank 0 as 32-bit accept-all routed to FIFO0.
+- Fixed TX header construction so standard/extended ID and RTR bits are written atomically.
+- Fixed TXRQ handling so releasing a mailbox preserves its previously loaded header.
+- Added RQCP/TXOK/ALST/TERR decoding and RX FIFO frame extraction/release.
+- Hardware-validated standard ID `0x123`, DLC 8, payload `01 02 03 04 05 06 07 08`.
+- Moved all loopback orchestration and debugger result state out of MCAL into `app/test_scenarios/can_internal_loopback.rs`.
+- Restored `main.rs` to common initialization plus selected-scenario dispatch.
+- Kept native bxCAN code gated to the STM32F407 feature; the STM32F411 build remains valid.
+
+Root-cause lesson from hardware bring-up:
+
+```text
+PB8/CAN1_RX had no transceiver and no pull-up
+-> the floating input was observed as dominant
+-> bxCAN mode synchronization did not complete
+-> enabling the PB8 internal pull-up established a recessive idle level
+-> initialization and silent internal loopback passed
+```
+
+Next CAN direction:
+
+```text
+generated-style native CAN controller/HOH configuration
+-> native Can_Init and Can_SetControllerMode integration
+-> native Can_Write plus polling TxConfirmation
+-> polling FIFO RxIndication
+-> external transceiver and second-node normal-mode validation
+-> bus-off/error recovery
+-> interrupt mode after polling behavior is stable
+```

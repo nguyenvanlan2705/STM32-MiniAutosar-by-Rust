@@ -1,23 +1,20 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
-#![allow(unused)]
+
 use crate::bsw::common_type::PduIdType;
 use crate::bsw::iohwab::{
     button::{get_button_count, read_button_state},
-    iohwab_type::{Button, IoHwAb_ReturnType, SensorStatusType, SensorType},
+    iohwab_type::{Button, IoHwAb_ReturnType, SensorType},
     sensor::iohwab_sensor_read_latest_value,
 };
 use crate::bsw::ioif::ioif_type::IOIF_INVALID_PDU_ID;
-use crate::mcal::adc_type::ADCReturnType;
-use crate::{
-    bsw::{
-        cfg::ioif_cfg::{IOIF_RX_PDU_COUNT, IOIF_RX_PDU_STATUS, ioif_get_rx_pdu_config},
-        ioif::ioif_type::{
-            IoIf_PduStatusType, IoIf_PeripheralType, IoIf_ReturnType, IoIf_RxChannelType,
-            IoIf_RxMode, IoIf_RxPdu,
-        },
+
+use crate::bsw::{
+    cfg::ioif_cfg::{IOIF_RX_PDU_COUNT, IOIF_RX_PDU_STATUS, ioif_get_rx_pdu_config},
+    ioif::ioif_type::{
+        IoIf_PduStatusType, IoIf_PeripheralType, IoIf_ReturnType, IoIf_RxChannelType, IoIf_RxMode,
+        IoIf_RxPdu,
     },
-    mcal::dio_type::StdReturnType::E_NOT_OK,
 };
 use core::sync::atomic::{AtomicU8, Ordering};
 
@@ -89,7 +86,7 @@ fn ioif_is_rx_indication_active(index: usize) -> IoIf_ReturnType {
     if index >= IOIF_RX_PDU_COUNT {
         return IoIf_ReturnType::IOIF_E_NOT_OK;
     }
-    if let Some(value) = ioif_get_rx_indication(index) {
+    if let Some(_) = ioif_get_rx_indication(index) {
         IoIf_ReturnType::IOIF_E_OK
     } else {
         IoIf_ReturnType::IOIF_E_NOT_OK

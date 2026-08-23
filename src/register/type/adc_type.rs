@@ -26,8 +26,12 @@ pub struct ADCRegister {
     pub JDR4: u32,  // Injected Data Register 4
     pub DR: u32,    // Regular Data Register
 }
-const ADC1: *mut ADCRegister = 0x4001_2000 as *mut ADCRegister;
+
+const _: () = assert!(core::mem::size_of::<ADCRegister>() == 0x50);
+
+/// ADC1 has the same base address on STM32F407 and STM32F411.
+const ADC1_BASE_ADDRESS: usize = 0x4001_2000;
 
 pub fn get_r_adc_register() -> &'static mut ADCRegister {
-    unsafe { &mut *ADC1 }
+    unsafe { &mut *(ADC1_BASE_ADDRESS as *mut ADCRegister) }
 }
