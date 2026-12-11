@@ -1,3 +1,4 @@
+pub mod canif;
 pub mod cfg;
 pub mod common_type;
 pub mod iohwab;

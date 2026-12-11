@@ -42,6 +42,13 @@ can_internal_loopback.rs (STM32F407 only)
     No transceiver or CANH/CANL wiring is required. PB8/CAN1_RX must have a defined recessive
     level; the current Port config enables its internal pull-up.
     Expected debugger value: BXCAN1_LOOPBACK_TEST_RESULT = 1.
+
+can_mcal_api.rs (STM32F407 only, active by default)
+    Tests the MCAL-facing Can_Init, Can_SetControllerMode, Can_Write, runtime mailbox state,
+    polling TX confirmation and mailbox reuse, FIFO reception, FMI-to-HRH mapping, and STOP
+    cleanup/abort behavior. It also covers null pointers, invalid controller/HTH/direction/DLC/ID,
+    invalid transitions, and three-mailbox exhaustion.
+    No transceiver is required. Expected debugger value: CAN_MCAL_TEST_RESULT = 1.
 ```
 
 `main.rs` should stay small:

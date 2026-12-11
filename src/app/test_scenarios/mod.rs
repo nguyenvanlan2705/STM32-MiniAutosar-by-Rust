@@ -9,6 +9,8 @@ pub mod adc_sw_polling_convert;
 pub mod adc_sw_polling_stop;
 #[cfg(feature = "stm32f407")]
 pub mod can_internal_loopback;
+#[cfg(feature = "stm32f407")]
+pub mod can_mcal_api;
 
 pub enum TestScenario {
     SpiAsyncEb,
@@ -19,10 +21,12 @@ pub enum TestScenario {
     AdcSwPollingStop,
     #[cfg(feature = "stm32f407")]
     CanInternalLoopback,
+    #[cfg(feature = "stm32f407")]
+    CanMcalApi,
 }
 
 #[cfg(feature = "stm32f407")]
-pub const ACTIVE_TEST: TestScenario = TestScenario::CanInternalLoopback;
+pub const ACTIVE_TEST: TestScenario = TestScenario::CanMcalApi;
 #[cfg(feature = "stm32f411")]
 pub const ACTIVE_TEST: TestScenario = TestScenario::AdcSwPollingStop;
 
@@ -36,5 +40,7 @@ pub fn run_active_test() -> ! {
         TestScenario::AdcSwPollingStop => adc_sw_polling_stop::run(),
         #[cfg(feature = "stm32f407")]
         TestScenario::CanInternalLoopback => can_internal_loopback::run(),
+        #[cfg(feature = "stm32f407")]
+        TestScenario::CanMcalApi => can_mcal_api::run(),
     }
 }

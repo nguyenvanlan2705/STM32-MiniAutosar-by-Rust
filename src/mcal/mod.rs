@@ -1,7 +1,9 @@
 pub mod cfg;
 
 pub mod adc;
+#[cfg(feature = "stm32f407")]
 pub mod can;
+pub mod can_external;
 pub mod dio;
 pub mod exti;
 pub mod gpt;
@@ -21,7 +23,9 @@ pub mod adc_type {
 }
 
 pub mod can_type {
-    pub use super::can::can_type::*;
+    #![allow(unused_imports)]
+
+    pub use super::can_external::can_type::*;
 }
 
 pub mod dio_type {

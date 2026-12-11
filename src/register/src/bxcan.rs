@@ -157,7 +157,7 @@ pub fn bxCan_set_baudrate(
         core::ptr::write_volatile(
             &mut (*bxcan).control.btr as *mut u32,
             debug_mode
-                | (((bit_timing.prescaler - 1) & 0x03FF) as u32) << 0
+                | (((bit_timing.prescaler - 1) & 0x03FF) as u32)
                 | (((bit_timing.time_segment_1 - 1) & 0x0F) as u32) << 16
                 | (((bit_timing.time_segment_2 - 1) & 0x07) as u32) << 20
                 | (((bit_timing.sync_jump_width - 1) & 0x03) as u32) << 24,
@@ -364,11 +364,16 @@ pub fn bxCan_write_data_length_code(
     }
     true
 }
+const BXCAN_MAILBOX_COUNT: u8 = 3;
 pub fn bxCan_write_data(
     bxcan_number: BxCanControllerNumberType,
     mailbox_index: BxCanTxMailboxIndex,
     data: &[u8; 8],
-) {
+) -> bool {
+    /* Validate that the mailbox index is valid. */
+    if mailbox_index as u8 >= BXCAN_MAILBOX_COUNT {
+        return false;
+    }
     let bxcan = bxCan_get_controller_baseaddr(bxcan_number);
     unsafe {
         /* Data low */
@@ -384,8 +389,9 @@ pub fn bxCan_write_data(
             | ((data[7] as u32) << 24);
         core::ptr::write_volatile(&raw mut (*bxcan).tx[mailbox_index as usize].tdhr, data_high);
     }
+    true
 }
-pub fn bxCan_release_mailbox(
+pub fn bxCan_request_transmission(
     bxcan_number: BxCanControllerNumberType,
     mailbox_index: BxCanTxMailboxIndex,
 ) {
@@ -457,7 +463,32 @@ pub fn bxCan_get_transmit_status(
     }
     BxCanTransmitStatus::TRANSMIT_ERROR
 }
-
+pub fn bxCan_abort_transmission(
+    bxcan_number: BxCanControllerNumberType,
+    mailbox_index: BxCanTxMailboxIndex,
+) {
+    let bxcan = bxCan_get_controller_baseaddr(bxcan_number);
+    match mailbox_index {
+        BxCanTxMailboxIndex::MAILBOX_0 => {
+            let abort = 1 << 7;
+            unsafe {
+                core::ptr::write_volatile(&raw mut (*bxcan).control.tsr, abort);
+            }
+        }
+        BxCanTxMailboxIndex::MAILBOX_1 => {
+            let abort = 1 << 15;
+            unsafe {
+                core::ptr::write_volatile(&raw mut (*bxcan).control.tsr, abort);
+            }
+        }
+        BxCanTxMailboxIndex::MAILBOX_2 => {
+            let abort = 1 << 23;
+            unsafe {
+                core::ptr::write_volatile(&raw mut (*bxcan).control.tsr, abort);
+            }
+        }
+    }
+}
 pub fn bxCan_clear_transmit_status(
     bxcan_number: BxCanControllerNumberType,
     mailbox_index: BxCanTxMailboxIndex,
@@ -487,7 +518,7 @@ pub fn bxCan_get_rx_pending_count(
 pub fn bxCan_read_rx_fifo(
     bxcan_number: BxCanControllerNumberType,
     fifo_index: BxCanRxFifoIndex,
-) -> Option<BxCanFrame> {
+) -> Option<BxCanRxFrame> {
     if bxCan_get_rx_pending_count(bxcan_number, fifo_index) == 0 {
         return None;
     }
@@ -504,22 +535,29 @@ pub fn bxCan_read_rx_fifo(
     } else {
         (rir >> 21) & 0x7FF
     };
-
-    Some(BxCanFrame {
-        id,
-        is_extended_id,
-        is_remote_frame: rir & (1 << 1) != 0,
-        dlc: (rdtr & 0x0F) as u8,
-        data: [
-            rdlr as u8,
-            (rdlr >> 8) as u8,
-            (rdlr >> 16) as u8,
-            (rdlr >> 24) as u8,
-            rdhr as u8,
-            (rdhr >> 8) as u8,
-            (rdhr >> 16) as u8,
-            (rdhr >> 24) as u8,
-        ],
+    let filter_match_index = ((rdtr >> 8) & 0xFF) as u8;
+    let raw_dlc = (rdtr & 0x0F) as u8;
+    let dlc = if raw_dlc > 8 { 8 } else { raw_dlc };
+    Some(BxCanRxFrame {
+        rx_frame: BxCanFrame {
+            id,
+            is_extended_id,
+            is_remote_frame: rir & (1 << 1) != 0,
+            // Classical CAN reserves DLC values 9..15 but they still describe
+            // an eight-byte payload. Never expose a length beyond `data`.
+            dlc,
+            data: [
+                rdlr as u8,
+                (rdlr >> 8) as u8,
+                (rdlr >> 16) as u8,
+                (rdlr >> 24) as u8,
+                rdhr as u8,
+                (rdhr >> 8) as u8,
+                (rdhr >> 16) as u8,
+                (rdhr >> 24) as u8,
+            ],
+        },
+        filter_match_index,
     })
 }
 
@@ -535,6 +573,24 @@ pub fn bxCan_release_rx_fifo(
             }
             BxCanRxFifoIndex::FIFO_1 => {
                 core::ptr::write_volatile(&raw mut (*bxcan).control.rf1r, 1 << 5)
+            }
+        }
+    }
+}
+
+pub fn bxCan_clear_rx_fifo_status(
+    bxcan_number: BxCanControllerNumberType,
+    fifo_index: BxCanRxFifoIndex,
+) {
+    let bxcan = bxCan_get_controller_baseaddr(bxcan_number);
+    let clear_full_and_overrun = (1 << 3) | (1 << 4);
+    unsafe {
+        match fifo_index {
+            BxCanRxFifoIndex::FIFO_0 => {
+                core::ptr::write_volatile(&raw mut (*bxcan).control.rf0r, clear_full_and_overrun)
+            }
+            BxCanRxFifoIndex::FIFO_1 => {
+                core::ptr::write_volatile(&raw mut (*bxcan).control.rf1r, clear_full_and_overrun)
             }
         }
     }

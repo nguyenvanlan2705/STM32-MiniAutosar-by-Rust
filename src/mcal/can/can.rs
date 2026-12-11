@@ -1,497 +1,541 @@
 #![allow(dead_code)]
-
-use crate::mcal::can_type::{
-    Can_ConfigType, Can_ControllerConfigType, Can_ControllerStateType, Can_GeneralConfigType,
-    Can_HardwareObjectConfigType, Can_IdTypeConfig, Can_ObjectType, Can_PduType, Can_ReturnType,
-    Can_StateTransitionType, Mcp2515BufferType,
-};
-use crate::mcal::cfg::can_cfg::{
-    CAN_CONFIG_PTR, CAN_CONTROLLER_STATE, CAN_DRIVER_INITIALIZED, CAN_HTH_ACTIVE_SW_PDU,
-    CAN_HTH_PENDING, CAN_INVALID_PDUID,
-};
-use crate::mcal::external::mcp2515::{
-    mcp_2515_request_to_send, mcp2515_abort_tx_buffer, mcp2515_bit_modify, mcp2515_read,
-    mcp2515_reset, mcp2515_set_baudrate, mcp2515_set_mode, mcp2515_tx_buffer_is_pending,
-    mcp2515_write_data, mcp2515_write_header,
-};
-use crate::mcal::external::mcp2515_type::{MCP2515Mode, MCP2515Register, MCP2515ReturnType};
+#![allow(non_snake_case)]
+use crate::mcal::can::can_type::*;
+use crate::mcal::cfg::can_cfg::*;
+use crate::register::bxcan::*;
+use crate::register::bxcan_type::*;
 use core::sync::atomic::Ordering;
 
-// =========================
-// Public API
-// =========================
-pub fn can_init(config: *const Can_ConfigType) {
-    if config.is_null() {
-        return;
-    }
-
-    unsafe {
-        CAN_CONFIG_PTR = Some(&*config);
-    }
-
-    if let Some(can_config) = can_get_config() {
-        for controller in can_config.controllers.iter() {
-            let _ = can_set_controller_state(
-                controller.controller_id,
-                Can_ControllerStateType::CAN_CS_UNINIT,
-            );
-
-            if mcp2515_reset(controller.mcp2515_device_id) != MCP2515ReturnType::MCP2515_E_OK {
-                continue;
-            }
-
-            mcp2515_set_baudrate(controller.mcp2515_device_id, controller.baudrate);
-
-            if mcp2515_set_mode(controller.mcp2515_device_id, MCP2515Mode::CONFIGURATION)
-                != MCP2515ReturnType::MCP2515_E_OK
-            {
-                continue;
-            }
-
-            let _ = can_set_controller_state(
-                controller.controller_id,
-                Can_ControllerStateType::CAN_CS_STOPPED,
-            );
-        }
-    }
-    for index in 0..CAN_HTH_PENDING.len() {
-        can_clear_hth_runtime_index(index);
-    }
-    CAN_DRIVER_INITIALIZED.store(true, Ordering::SeqCst);
+pub(crate) fn Can_GetConfig() -> Option<&'static Can_ConfigType> {
+    unsafe { CAN_CONFIG_PTR }
 }
 
-pub fn can_setcontrollermode(
-    controller_id: u8,
-    transition: Can_StateTransitionType,
-) -> Can_ReturnType {
-    if !can_is_driver_initialized() {
-        return Can_ReturnType::CAN_NOT_OK;
+pub fn Can_HwHandleTypeToBxCanControllerNumberType(
+    controller_id: Can_HwHandleType,
+) -> Option<BxCanControllerNumberType> {
+    if let Some(config) = Can_GetConfig() {
+        let controller_index = controller_id as usize;
+        if controller_index < config.controllers.len() {
+            return Some(config.controllers[controller_index].can_controller_number);
+        }
+        return None;
     }
-
-    let controller_config = match can_get_controller_config(controller_id) {
-        Some(config) => config,
-        None => return Can_ReturnType::CAN_NOT_OK,
-    };
-
-    match transition {
-        Can_StateTransitionType::CAN_T_START => {
-            if mcp2515_set_mode(controller_config.mcp2515_device_id, MCP2515Mode::NORMAL)
-                != MCP2515ReturnType::MCP2515_E_OK
-            {
-                return Can_ReturnType::CAN_NOT_OK;
-            }
-
-            can_set_controller_state(controller_id, Can_ControllerStateType::CAN_CS_STARTED)
-        }
-        Can_StateTransitionType::CAN_T_STOP => {
-            if mcp2515_set_mode(
-                controller_config.mcp2515_device_id,
-                MCP2515Mode::CONFIGURATION,
-            ) != MCP2515ReturnType::MCP2515_E_OK
-            {
-                return Can_ReturnType::CAN_NOT_OK;
-            }
-
-            can_set_controller_state(controller_id, Can_ControllerStateType::CAN_CS_STOPPED)
-        }
-        _ => Can_ReturnType::CAN_NOT_OK,
+    match controller_id {
+        0 => Some(BxCanControllerNumberType::BxCan1),
+        1 => Some(BxCanControllerNumberType::BxCan2),
+        _ => None,
     }
 }
-
-pub fn can_getcontrollermode(controller_id: u8) -> Option<Can_ControllerStateType> {
-    let state_index = can_get_controller_state_index(controller_id)?;
-    let state_value = CAN_CONTROLLER_STATE[state_index].load(Ordering::SeqCst);
-
-    match state_value {
-        0 => Some(Can_ControllerStateType::CAN_CS_UNINIT),
-        1 => Some(Can_ControllerStateType::CAN_CS_STARTED),
-        2 => Some(Can_ControllerStateType::CAN_CS_STOPPED),
-        3 => Some(Can_ControllerStateType::CAN_CS_SLEEP),
+pub(crate) fn Can_ConvertToMailboxIndex(mailbox_index: usize) -> Option<BxCanTxMailboxIndex> {
+    match mailbox_index {
+        0 => Some(BxCanTxMailboxIndex::MAILBOX_0),
+        1 => Some(BxCanTxMailboxIndex::MAILBOX_1),
+        2 => Some(BxCanTxMailboxIndex::MAILBOX_2),
         _ => None,
     }
 }
 
-pub fn can_write(hth: u8, pdu_info: &Can_PduType) -> Can_ReturnType {
-    if !can_is_driver_initialized() {
+fn Can_ReleaseAllRxFifo(bxcan_number: BxCanControllerNumberType) {
+    let mut fifo_index: usize = 0;
+    while fifo_index < 2 {
+        let fifo = if fifo_index == 0 {
+            BxCanRxFifoIndex::FIFO_0
+        } else {
+            BxCanRxFifoIndex::FIFO_1
+        };
+        let pending_count = bxCan_get_rx_pending_count(bxcan_number, fifo);
+        let mut released_count: u8 = 0;
+        while released_count < pending_count {
+            bxCan_release_rx_fifo(bxcan_number, fifo);
+            released_count += 1;
+        }
+        bxCan_clear_rx_fifo_status(bxcan_number, fifo);
+        fifo_index += 1;
+    }
+}
+
+fn Can_StoppedModeHandler(
+    config: &Can_ConfigType,
+    controller_index: usize,
+    bxcan_number: BxCanControllerNumberType,
+) -> Can_ReturnType {
+    let controller_cfg = &config.controllers[controller_index];
+    let controller_runtime = unsafe { CAN_CONTROLER_RUNTIME_STATUS[controller_index] };
+    let mut mailbox_index: usize = 0;
+
+    while mailbox_index < controller_cfg.tx_mailboxes_size as usize {
+        let mailbox = match Can_ConvertToMailboxIndex(mailbox_index) {
+            Some(mailbox) => mailbox,
+            None => return Can_ReturnType::CAN_NOT_OK,
+        };
+        let tx_status_index = controller_runtime.hth_status_ref as usize + mailbox_index;
+        if tx_status_index >= CAN_NB_TX_HW_OBJECTS {
+            return Can_ReturnType::CAN_NOT_OK;
+        }
+        if unsafe { CAN_TX_HW_OBJECTS[tx_status_index].is_busy }
+            || bxCan_is_transmit_requested(bxcan_number, mailbox)
+        {
+            if bxCan_is_transmit_requested(bxcan_number, mailbox) {
+                bxCan_abort_transmission(bxcan_number, mailbox);
+                let mut timeout = CAN_TIMEOUT;
+                while bxCan_is_transmit_requested(bxcan_number, mailbox) {
+                    if timeout == 0 {
+                        return Can_ReturnType::CAN_NOT_OK;
+                    }
+                    timeout -= 1;
+                    core::hint::spin_loop();
+                }
+            }
+        }
+        // RQCPx/TXOKx/ALSTx/TERRx may still be set even when the software
+        // shadow is already free. STOP always leaves the mailbox status clean.
+        bxCan_clear_transmit_status(bxcan_number, mailbox);
+        mailbox_index += 1;
+    }
+
+    if !bxCan_enter_initialization(bxcan_number, CAN_TIMEOUT) {
         return Can_ReturnType::CAN_NOT_OK;
     }
 
-    let hth_config = match can_get_hardware_object_config(hth) {
+    Can_ReleaseAllRxFifo(bxcan_number);
+    Can_ResetRuntimeConfig(controller_cfg, controller_index);
+    Can_ReturnType::CAN_OK
+}
+fn Can_SetMode(
+    config: &Can_ConfigType,
+    controller_id: Can_HwHandleType,
+    controller_mode: Can_ControllerStateType,
+) -> Can_ReturnType {
+    if let Some(bxcan_number) = Can_HwHandleTypeToBxCanControllerNumberType(controller_id) {
+        let mode_changed = match controller_mode {
+            Can_ControllerStateType::CAN_CS_STARTED => {
+                bxCan_exit_initialization(bxcan_number, CAN_TIMEOUT)
+            }
+            Can_ControllerStateType::CAN_CS_STOPPED => {
+                return Can_StoppedModeHandler(config, controller_id as usize, bxcan_number);
+            }
+            Can_ControllerStateType::CAN_CS_SLEEP => {
+                bxCan_set_operation_mode(bxcan_number, BxCanOperationMode::SLEEP);
+                let mut timeout = CAN_TIMEOUT;
+                while !bxCan_is_sleep_acknowledged(bxcan_number) {
+                    if timeout == 0 {
+                        return Can_ReturnType::CAN_NOT_OK;
+                    }
+                    timeout -= 1;
+                    core::hint::spin_loop();
+                }
+                return Can_ReturnType::CAN_OK;
+            }
+            Can_ControllerStateType::CAN_CS_UNINIT => return Can_ReturnType::CAN_NOT_OK,
+        };
+        if mode_changed {
+            return Can_ReturnType::CAN_OK;
+        }
+    }
+    Can_ReturnType::CAN_NOT_OK
+}
+
+pub fn Can_GetDriverInitializationStatus() -> bool {
+    CAN_DRIVER_INITIALIZED.load(Ordering::SeqCst)
+}
+
+pub fn Can_SetControllerMode(
+    controller_id: Can_HwHandleType,
+    controller_mode: Can_ControllerStateType,
+) -> Can_ReturnType {
+    if !Can_GetDriverInitializationStatus() {
+        return Can_ReturnType::CAN_NOT_OK;
+    }
+    let config = match Can_GetConfig() {
         Some(config) => config,
         None => return Can_ReturnType::CAN_NOT_OK,
     };
-    if !can_is_transmit_object(hth_config) {
-        return Can_ReturnType::CAN_NOT_OK;
-    }
-
-    if can_is_hth_pending(hth) {
-        return Can_ReturnType::CAN_BUSY;
-    }
-
-    if can_getcontrollermode(hth_config.controller_ref)
-        != Some(Can_ControllerStateType::CAN_CS_STARTED)
+    let controller_index = controller_id as usize;
+    if controller_index >= config.controllers.len()
+        || controller_index >= CAN_NB_CONTROLLERS
+        || controller_mode == Can_ControllerStateType::CAN_CS_UNINIT
     {
         return Can_ReturnType::CAN_NOT_OK;
     }
-
-    let result = can_write_frame(hth_config, pdu_info);
-    if result != Can_ReturnType::CAN_OK {
-        return result;
+    let current_mode = unsafe { CAN_CONTROLER_RUNTIME_STATUS[controller_index].controller_state };
+    if current_mode == controller_mode {
+        return Can_ReturnType::CAN_NOT_OK;
     }
-
-    can_set_pending_hth(hth, pdu_info.swPduHandle)
+    let transition_allowed = matches!(
+        (current_mode, controller_mode),
+        (
+            Can_ControllerStateType::CAN_CS_STOPPED,
+            Can_ControllerStateType::CAN_CS_STARTED
+        ) | (
+            Can_ControllerStateType::CAN_CS_STARTED,
+            Can_ControllerStateType::CAN_CS_STOPPED
+        ) | (
+            Can_ControllerStateType::CAN_CS_STOPPED,
+            Can_ControllerStateType::CAN_CS_SLEEP
+        ) | (
+            Can_ControllerStateType::CAN_CS_SLEEP,
+            Can_ControllerStateType::CAN_CS_STOPPED
+        )
+    );
+    if !transition_allowed {
+        return Can_ReturnType::CAN_NOT_OK;
+    }
+    let ret = Can_SetMode(config, controller_id, controller_mode);
+    if ret == Can_ReturnType::CAN_OK {
+        unsafe {
+            CAN_CONTROLER_RUNTIME_STATUS[controller_index].controller_state = controller_mode;
+        }
+        return Can_ReturnType::CAN_OK;
+    }
+    Can_ReturnType::CAN_NOT_OK
+}
+fn Can_InitController(controller_cfg: &Can_ControllerConfigType) -> Can_ReturnType {
+    let bxcan_number = controller_cfg.can_controller_number;
+    bxCan_enable_peripheral_clock(bxcan_number);
+    bxCan_reset_peripheral(bxcan_number);
+    if !bxCan_enter_initialization(bxcan_number, CAN_TIMEOUT) {
+        return Can_ReturnType::CAN_NOT_OK;
+    }
+    if !bxCan_set_baudrate(bxcan_number, controller_cfg.baudrate.bit_timing) {
+        return Can_ReturnType::CAN_NOT_OK;
+    }
+    Can_ReturnType::CAN_OK
 }
 
-pub fn can_cancel_write(hth: u8) -> Can_ReturnType {
-    if !can_is_driver_initialized() {
+pub(crate) fn Can_GetHardwareObject(
+    config: &Can_ConfigType,
+    object_id: Can_HwHandleType,
+) -> Option<&Can_HardwareObjectConfigType> {
+    let mut index: usize = 0;
+    while index < config.hardware_objects.len() {
+        let hardware_object = &config.hardware_objects[index];
+        if hardware_object.object_id == object_id {
+            return Some(hardware_object);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn Can_EncodeBxCan32BitMaskFilter(
+    filter: &Can_HwFilterType,
+    id_type: Can_IdTypeType,
+) -> Option<(u32, u32)> {
+    match id_type {
+        Can_IdTypeType::STANDARD => {
+            if filter.hw_filter_code > BXCAN_STANDARD_ID_MASK
+                || filter.hw_filter_mask > BXCAN_STANDARD_ID_MASK
+            {
+                return None;
+            }
+
+            let register_1 = filter.hw_filter_code << BXCAN_STANDARD_ID_SHIFT;
+            let register_2 = (filter.hw_filter_mask << BXCAN_STANDARD_ID_SHIFT)
+                | BXCAN_FILTER_IDE_BIT
+                | BXCAN_FILTER_RTR_BIT;
+            Some((register_1, register_2))
+        }
+        Can_IdTypeType::EXTENDED => {
+            if filter.hw_filter_code > BXCAN_EXTENDED_ID_MASK
+                || filter.hw_filter_mask > BXCAN_EXTENDED_ID_MASK
+            {
+                return None;
+            }
+
+            let register_1 =
+                (filter.hw_filter_code << BXCAN_EXTENDED_ID_SHIFT) | BXCAN_FILTER_IDE_BIT;
+            let register_2 = (filter.hw_filter_mask << BXCAN_EXTENDED_ID_SHIFT)
+                | BXCAN_FILTER_IDE_BIT
+                | BXCAN_FILTER_RTR_BIT;
+            Some((register_1, register_2))
+        }
+        Can_IdTypeType::MIXED => None,
+    }
+}
+
+fn Can_IsFilterBankOwnedByController(
+    controller: BxCanControllerNumberType,
+    filter_bank: u8,
+    first_can2_filter_bank: u8,
+) -> bool {
+    match controller {
+        BxCanControllerNumberType::BxCan1 => filter_bank < first_can2_filter_bank,
+        BxCanControllerNumberType::BxCan2 => filter_bank >= first_can2_filter_bank,
+    }
+}
+
+fn Can_ValidateBxCanFilterConfiguration(config: &Can_ConfigType) -> Can_ReturnType {
+    if config.bxcan.first_can2_filter_bank > BXCAN_FILTER_BANK_COUNT {
         return Can_ReturnType::CAN_NOT_OK;
     }
 
-    let hth_config = match can_get_hardware_object_config(hth) {
-        Some(config) => config,
-        None => return Can_ReturnType::CAN_NOT_OK,
-    };
-    if !can_is_transmit_object(hth_config) {
-        return Can_ReturnType::CAN_NOT_OK;
+    let mut filter_index: usize = 0;
+    while filter_index < config.bxcan.filter_banks.len() {
+        let filter_bank = &config.bxcan.filter_banks[filter_index];
+        if filter_bank.filter_bank >= BXCAN_FILTER_BANK_COUNT
+            || filter_bank.filter_match_index != filter_bank.filter_bank
+            || filter_bank.filter_mode != BxCanFilterMode::MASK
+            || filter_bank.filter_scale != BxCanFilterScale::SCALE_32_BIT
+        {
+            return Can_ReturnType::CAN_NOT_OK;
+        }
+
+        let controller_index = filter_bank.controller_ref as usize;
+        if controller_index >= config.controllers.len() {
+            return Can_ReturnType::CAN_NOT_OK;
+        }
+        let controller = config.controllers[controller_index].can_controller_number;
+        if !Can_IsFilterBankOwnedByController(
+            controller,
+            filter_bank.filter_bank,
+            config.bxcan.first_can2_filter_bank,
+        ) {
+            return Can_ReturnType::CAN_NOT_OK;
+        }
+
+        let hardware_object = match Can_GetHardwareObject(config, filter_bank.hrh) {
+            Some(hardware_object) => hardware_object,
+            None => return Can_ReturnType::CAN_NOT_OK,
+        };
+        if hardware_object.object_type != Can_ObjectType::RECEIVE
+            || hardware_object.controller_ref != filter_bank.controller_ref
+            || Can_EncodeBxCan32BitMaskFilter(&filter_bank.filter, hardware_object.id_type)
+                .is_none()
+            || !matches!(
+                (hardware_object.rx_buffer_type, filter_bank.fifo),
+                (Can_RxBufferType::FIFO0, BxCanFilterFifo::FIFO0)
+                    | (Can_RxBufferType::FIFO1, BxCanFilterFifo::FIFO1)
+                    | (Can_RxBufferType::RX_ALL, _)
+            )
+        {
+            return Can_ReturnType::CAN_NOT_OK;
+        }
+
+        let mut previous_index: usize = 0;
+        while previous_index < filter_index {
+            let previous = &config.bxcan.filter_banks[previous_index];
+            if previous.filter_bank == filter_bank.filter_bank
+                || (previous.controller_ref == filter_bank.controller_ref
+                    && previous.filter_match_index == filter_bank.filter_match_index)
+            {
+                return Can_ReturnType::CAN_NOT_OK;
+            }
+            previous_index += 1;
+        }
+
+        filter_index += 1;
+    }
+    Can_ReturnType::CAN_OK
+}
+
+fn Can_ConfigureBxCanFilters(config: &Can_ConfigType) -> Can_ReturnType {
+    bxCan_filter_enter_initialization();
+    let mut configuration_ok =
+        bxCan_filter_set_can2_start_bank(config.bxcan.first_can2_filter_bank);
+    let mut filter_index: usize = 0;
+
+    while configuration_ok && filter_index < config.bxcan.filter_banks.len() {
+        let filter_bank = &config.bxcan.filter_banks[filter_index];
+        let hardware_object = match Can_GetHardwareObject(config, filter_bank.hrh) {
+            Some(hardware_object) => hardware_object,
+            None => {
+                configuration_ok = false;
+                break;
+            }
+        };
+        let (register_1, register_2) =
+            match Can_EncodeBxCan32BitMaskFilter(&filter_bank.filter, hardware_object.id_type) {
+                Some(registers) => registers,
+                None => {
+                    configuration_ok = false;
+                    break;
+                }
+            };
+
+        configuration_ok = bxCan_filter_set_bank_active(filter_bank.filter_bank, false)
+            && bxCan_filter_set_bank_mode(filter_bank.filter_bank, filter_bank.filter_mode)
+            && bxCan_filter_set_bank_scale(filter_bank.filter_bank, filter_bank.filter_scale)
+            && bxCan_filter_set_bank_fifo(filter_bank.filter_bank, filter_bank.fifo)
+            && bxCan_filter_write_bank(filter_bank.filter_bank, register_1, register_2)
+            && bxCan_filter_set_bank_active(filter_bank.filter_bank, true);
+        filter_index += 1;
     }
 
-    let controller_config = match can_get_controller_config(hth_config.controller_ref) {
-        Some(config) => config,
-        None => return Can_ReturnType::CAN_NOT_OK,
-    };
-
-    let tx_buffer_number = match can_tx_buffer_number(hth_config.mcp2515_buffer) {
-        Some(buffer_number) => buffer_number,
-        None => return Can_ReturnType::CAN_NOT_OK,
-    };
-
-    let abort_result =
-        mcp2515_abort_tx_buffer(controller_config.mcp2515_device_id, tx_buffer_number);
-
-    if let Some(tx_flag) = can_tx_interrupt_flag(hth_config.mcp2515_buffer) {
-        let _ = mcp2515_bit_modify(
-            controller_config.mcp2515_device_id,
-            MCP2515Register::CANINTF as u8,
-            tx_flag,
-            0x00,
-        );
-    }
-
-    let _ = can_clear_pending_hth(hth);
-    if abort_result == MCP2515ReturnType::MCP2515_E_OK {
+    bxCan_filter_leave_initialization();
+    if configuration_ok {
         Can_ReturnType::CAN_OK
     } else {
         Can_ReturnType::CAN_NOT_OK
     }
 }
+fn Can_ResetRuntimeConfig(controller_cfg: &Can_ControllerConfigType, controller_index: usize) {
+    unsafe {
+        /* Reset Controller Runtime Status */
+        CAN_CONTROLER_RUNTIME_STATUS[controller_index].error_state =
+            Can_ErrorStateType::CAN_ERRORSTATE_ACTIVE;
+        CAN_CONTROLER_RUNTIME_STATUS[controller_index].busoff_status = Can_ReturnType::CAN_NOT_OK;
+        let hrh_status_ref = CAN_CONTROLER_RUNTIME_STATUS[controller_index].hrh_status_ref as usize;
+        let hth_status_ref = CAN_CONTROLER_RUNTIME_STATUS[controller_index].hth_status_ref as usize;
+        let rx_status_end = hrh_status_ref + controller_cfg.rx_fifo_size as usize;
+        let tx_status_end = hth_status_ref + controller_cfg.tx_mailboxes_size as usize;
+        /* Reset Rx HW Object Status */
+        let mut rx_status_index = hrh_status_ref;
+        while rx_status_index < rx_status_end && rx_status_index < CAN_NB_RX_HW_OBJECTS {
+            CAN_RX_HW_OBJECTS[rx_status_index].curr_rx_fifo =
+                (rx_status_index - hrh_status_ref) as u8;
+            CAN_RX_HW_OBJECTS[rx_status_index].is_busy = false;
+            CAN_RX_HW_OBJECTS[rx_status_index].reception_status = Can_ReturnType::CAN_NOT_OK;
+            rx_status_index += 1;
+        }
 
-// ==============================
-// Main Functions for POLLING MODE
-// ==============================
-
-const MCP2515_ERRIF: u8 = 0x20;
-const MCP2515_MERRF: u8 = 0x80;
-const MCP2515_TX_ERROR_MASK: u8 = MCP2515_ERRIF | MCP2515_MERRF;
-
-pub fn can_mainfunction_write() {
-    // TODO: poll TX confirmation flags and release pending HTH state.
-    if !can_is_driver_initialized() {
+        /* Reset Tx HW Object Status */
+        let mut tx_status_index = hth_status_ref;
+        while tx_status_index < tx_status_end && tx_status_index < CAN_NB_TX_HW_OBJECTS {
+            CAN_TX_HW_OBJECTS[tx_status_index].mailbox_index =
+                (tx_status_index - hth_status_ref) as u8;
+            CAN_TX_HW_OBJECTS[tx_status_index].hth = 0;
+            CAN_TX_HW_OBJECTS[tx_status_index].sw_pdu_handle = 0;
+            CAN_TX_HW_OBJECTS[tx_status_index].is_busy = false;
+            CAN_TX_HW_OBJECTS[tx_status_index].transmission_status = Can_ReturnType::CAN_NOT_OK;
+            tx_status_index += 1;
+        }
+    }
+}
+pub fn Can_Init(config: *const Can_ConfigType) {
+    if config.is_null() {
         return;
     }
-    let can_cfg = match can_get_config() {
-        Some(cfg) => cfg,
-        None => return,
-    };
-    for hoh in can_cfg.hardware_objects.iter() {
-        if !can_is_transmit_object(hoh) {
-            continue;
-        }
-        let hth_pending_index = match can_get_hth_pending_index(hoh.object_id) {
-            Some(index) => index,
-            None => continue,
-        };
-        if CAN_HTH_PENDING[hth_pending_index].load(Ordering::SeqCst) {
-            let controller_config = match can_get_controller_config(hoh.controller_ref) {
-                Some(config) => config,
-                None => continue,
-            };
-            let tx_buffer_number = match can_tx_buffer_number(hoh.mcp2515_buffer) {
-                Some(buffer_number) => buffer_number,
-                None => continue,
-            };
-            let tx_flag = match can_tx_interrupt_flag(hoh.mcp2515_buffer) {
-                Some(flag) => flag,
-                None => continue,
-            };
-            let mut canintf = [0u8; 1];
-            if mcp2515_read(
-                controller_config.mcp2515_device_id,
-                MCP2515Register::CANINTF as u8,
-                &mut canintf,
-            ) != MCP2515ReturnType::MCP2515_E_OK
-            {
-                continue;
-            }
-
-            if canintf[0] & tx_flag != 0 {
-                let active_sw_pdu = can_get_active_sw_pdu(hoh.object_id);
-                let _ = mcp2515_bit_modify(
-                    controller_config.mcp2515_device_id,
-                    MCP2515Register::CANINTF as u8,
-                    tx_flag,
-                    0x00,
-                );
-                let _ = can_clear_pending_hth(hoh.object_id);
-                // call CanIf_TxConfirmation(active_sw_pdu) here if needed
-                let _ = active_sw_pdu;
-                continue;
-            }
-
-            if canintf[0] & MCP2515_TX_ERROR_MASK != 0 {
-                continue;
-            }
-
-            match mcp2515_tx_buffer_is_pending(
-                controller_config.mcp2515_device_id,
-                tx_buffer_number,
-            ) {
-                Some(true) => continue,
-                Some(false) => {
-                    let _ = can_clear_pending_hth(hoh.object_id);
-                }
-                None => continue,
-            }
-        }
+    if Can_GetDriverInitializationStatus() {
+        return;
     }
-}
 
-pub fn can_mainfunction_read() {
-    // TODO: poll RX flags and report received frames to upper layer.
-}
-
-pub fn can_mainfunction_busoff() {
-    // TODO: poll bus-off/error state.
-}
-
-pub fn can_mainfunction_mode() {
-    // TODO: poll mode transition state if mode changes become asynchronous.
-}
-
-// =========================
-// Internal Config Access
-// =========================
-fn can_tx_interrupt_flag(txbuffer: Mcp2515BufferType) -> Option<u8> {
-    match txbuffer {
-        Mcp2515BufferType::TXB0 => Some(0x04),
-        Mcp2515BufferType::TXB1 => Some(0x08),
-        Mcp2515BufferType::TXB2 => Some(0x10),
-        _ => None,
+    let config_ptr = unsafe { &*config };
+    if config_ptr.controllers.is_empty() || config_ptr.controllers.len() > CAN_NB_CONTROLLERS {
+        return;
     }
-}
-fn can_get_hth_pending_index(hth: u8) -> Option<usize> {
-    let can_cfg = can_get_config()?;
-    for (index, hoh) in can_cfg.hardware_objects.iter().enumerate() {
-        if hoh.object_id == hth
-            && can_is_transmit_object(hoh)
-            && index < CAN_HTH_PENDING.len()
-            && index < CAN_HTH_ACTIVE_SW_PDU.len()
+
+    let mut runtime_index: usize = 0;
+    while runtime_index < config_ptr.controllers.len() {
+        let runtime_status = unsafe { CAN_CONTROLER_RUNTIME_STATUS[runtime_index] };
+        // These are ranges in the generated global shadow-status arrays, not
+        // bxCAN mailbox/FIFO numbers. Keep the bounds checks: without them the
+        // reset loops below could index beyond the generated arrays.
+        let tx_status_slot_end = runtime_status.hth_status_ref as usize
+            + config_ptr.controllers[runtime_index].tx_mailboxes_size as usize;
+        let rx_status_slot_end = runtime_status.hrh_status_ref as usize
+            + config_ptr.controllers[runtime_index].rx_fifo_size as usize;
+        if config_ptr.controllers[runtime_index].tx_mailboxes_size > 3
+            || config_ptr.controllers[runtime_index].rx_fifo_size > 2
+            || tx_status_slot_end > CAN_NB_TX_HW_OBJECTS
+            || rx_status_slot_end > CAN_NB_RX_HW_OBJECTS
         {
-            return Some(index);
+            return;
         }
-    }
-    None
-}
-fn can_get_config() -> Option<&'static Can_ConfigType> {
-    unsafe { CAN_CONFIG_PTR }
-}
-
-fn can_get_controller_config(controller_id: u8) -> Option<&'static Can_ControllerConfigType> {
-    let config = can_get_config()?;
-
-    for controller in config.controllers.iter() {
-        if controller.controller_id == controller_id {
-            return Some(controller);
+        let mut previous_controller_index: usize = 0;
+        while previous_controller_index < runtime_index {
+            if config_ptr.controllers[previous_controller_index].can_controller_number
+                == config_ptr.controllers[runtime_index].can_controller_number
+            {
+                return;
+            }
+            previous_controller_index += 1;
         }
+        runtime_index += 1;
     }
 
-    None
-}
-
-fn can_get_hardware_object_config(object_id: u8) -> Option<&'static Can_HardwareObjectConfigType> {
-    let config = can_get_config()?;
-
-    for hardware_object in config.hardware_objects.iter() {
-        if hardware_object.object_id == object_id {
-            return Some(hardware_object);
+    let mut hardware_object_index: usize = 0;
+    while hardware_object_index < config_ptr.hardware_objects.len() {
+        let hardware_object = &config_ptr.hardware_objects[hardware_object_index];
+        if hardware_object.controller_ref as usize >= config_ptr.controllers.len()
+            || hardware_object.hw_object_count == 0
+            || hardware_object.id_type == Can_IdTypeType::MIXED
+        {
+            return;
         }
-    }
-
-    None
-}
-
-fn can_get_controller_state_index(controller_id: u8) -> Option<usize> {
-    let config = can_get_config()?;
-
-    for (index, controller) in config.controllers.iter().enumerate() {
-        if controller.controller_id == controller_id && index < CAN_CONTROLLER_STATE.len() {
-            return Some(index);
+        match hardware_object.object_type {
+            Can_ObjectType::TRANSMIT => {
+                if hardware_object.hw_object_count
+                    > config_ptr.controllers[hardware_object.controller_ref as usize]
+                        .tx_mailboxes_size
+                {
+                    return;
+                }
+            }
+            Can_ObjectType::RECEIVE => {
+                if hardware_object.hw_object_count
+                    > config_ptr.controllers[hardware_object.controller_ref as usize].rx_fifo_size
+                {
+                    return;
+                }
+                let mut filter_index: usize = 0;
+                let mut filter_found = false;
+                while filter_index < config_ptr.bxcan.filter_banks.len() {
+                    if config_ptr.bxcan.filter_banks[filter_index].hrh == hardware_object.object_id
+                    {
+                        filter_found = true;
+                        break;
+                    }
+                    filter_index += 1;
+                }
+                if !filter_found {
+                    return;
+                }
+            }
         }
+        let mut previous_index: usize = 0;
+        while previous_index < hardware_object_index {
+            if config_ptr.hardware_objects[previous_index].object_id == hardware_object.object_id {
+                return;
+            }
+            previous_index += 1;
+        }
+        hardware_object_index += 1;
+    }
+    if Can_ValidateBxCanFilterConfiguration(config_ptr) != Can_ReturnType::CAN_OK {
+        return;
+    }
+    let mut initialization_ok = Can_ReturnType::CAN_OK;
+    let mut controller_index: usize = 0;
+
+    while initialization_ok == Can_ReturnType::CAN_OK
+        && controller_index < config_ptr.controllers.len()
+    {
+        if Can_InitController(&config_ptr.controllers[controller_index]) != Can_ReturnType::CAN_OK {
+            initialization_ok = Can_ReturnType::CAN_NOT_OK;
+        } else {
+            Can_ResetRuntimeConfig(&config_ptr.controllers[controller_index], controller_index);
+            unsafe {
+                CAN_CONTROLER_RUNTIME_STATUS[controller_index].controller_state =
+                    Can_ControllerStateType::CAN_CS_STOPPED;
+            }
+        }
+        controller_index += 1;
     }
 
-    None
-}
-
-fn can_get_general_config() -> Option<&'static Can_GeneralConfigType> {
-    Some(&can_get_config()?.general)
-}
-
-// =========================
-// Internal Runtime State Helpers
-// =========================
-
-fn can_is_hth_pending(hth: u8) -> bool {
-    let hth_pending_index = match can_get_hth_pending_index(hth) {
-        Some(index) => index,
-        None => return false,
-    };
-
-    CAN_HTH_PENDING[hth_pending_index].load(Ordering::SeqCst)
-}
-
-fn can_set_pending_hth(hth: u8, sw_pdu: u16) -> Can_ReturnType {
-    let hth_pending_index = match can_get_hth_pending_index(hth) {
-        Some(index) => index,
-        None => return Can_ReturnType::CAN_NOT_OK,
-    };
-
-    CAN_HTH_ACTIVE_SW_PDU[hth_pending_index].store(sw_pdu, Ordering::SeqCst);
-    CAN_HTH_PENDING[hth_pending_index].store(true, Ordering::SeqCst);
-    Can_ReturnType::CAN_OK
-}
-
-fn can_clear_pending_hth(hth: u8) -> Can_ReturnType {
-    let hth_pending_index = match can_get_hth_pending_index(hth) {
-        Some(index) => index,
-        None => return Can_ReturnType::CAN_NOT_OK,
-    };
-
-    can_clear_hth_runtime_index(hth_pending_index);
-    Can_ReturnType::CAN_OK
-}
-
-fn can_clear_hth_runtime_index(index: usize) {
-    if index < CAN_HTH_PENDING.len() && index < CAN_HTH_ACTIVE_SW_PDU.len() {
-        CAN_HTH_PENDING[index].store(false, Ordering::SeqCst);
-        CAN_HTH_ACTIVE_SW_PDU[index].store(CAN_INVALID_PDUID, Ordering::SeqCst);
+    if initialization_ok == Can_ReturnType::CAN_OK {
+        initialization_ok = Can_ConfigureBxCanFilters(config_ptr);
     }
-}
 
-fn can_get_active_sw_pdu(hth: u8) -> Option<u16> {
-    let hth_pending_index = match can_get_hth_pending_index(hth) {
-        Some(index) => index,
-        None => return None,
-    };
-
-    let active_sw_pdu = CAN_HTH_ACTIVE_SW_PDU[hth_pending_index].load(Ordering::SeqCst);
-    if active_sw_pdu == CAN_INVALID_PDUID {
-        None
+    if initialization_ok == Can_ReturnType::CAN_OK {
+        unsafe {
+            CAN_CONFIG_PTR = Some(config_ptr);
+        }
+        CAN_DRIVER_INITIALIZED.store(true, Ordering::SeqCst);
     } else {
-        Some(active_sw_pdu)
-    }
-}
-fn can_is_driver_initialized() -> bool {
-    CAN_DRIVER_INITIALIZED.load(Ordering::SeqCst)
-}
-
-fn can_set_controller_state(controller_id: u8, state: Can_ControllerStateType) -> Can_ReturnType {
-    let state_index = match can_get_controller_state_index(controller_id) {
-        Some(index) => index,
-        None => return Can_ReturnType::CAN_NOT_OK,
-    };
-
-    CAN_CONTROLLER_STATE[state_index].store(state as u8, Ordering::SeqCst);
-    Can_ReturnType::CAN_OK
-}
-
-// =========================
-// Internal MCP2515 Mapping Helpers
-// =========================
-
-fn can_tx_buffer_number(buffer: Mcp2515BufferType) -> Option<u8> {
-    match buffer {
-        Mcp2515BufferType::TXB0 => Some(0),
-        Mcp2515BufferType::TXB1 => Some(1),
-        Mcp2515BufferType::TXB2 => Some(2),
-        _ => None,
+        let mut reset_index: usize = 0;
+        while reset_index < controller_index {
+            unsafe {
+                CAN_CONTROLER_RUNTIME_STATUS[reset_index].controller_state =
+                    Can_ControllerStateType::CAN_CS_UNINIT;
+            }
+            reset_index += 1;
+        }
     }
 }
 
-fn can_is_transmit_object(hoh: &Can_HardwareObjectConfigType) -> bool {
-    hoh.object_type == Can_ObjectType::TRANSMIT
-}
-
-// =========================
-// Internal Frame Helpers
-// =========================
-
-fn can_validate_pdu(pdu_info: &Can_PduType) -> Can_ReturnType {
-    if pdu_info.sdu.is_null() || pdu_info.length > 8 {
-        return Can_ReturnType::CAN_NOT_OK;
+pub fn Can_GetControllerState(controller_index: usize) -> Can_ControllerStateType {
+    if !Can_GetDriverInitializationStatus() || controller_index >= CAN_NB_CONTROLLERS {
+        return Can_ControllerStateType::CAN_CS_UNINIT;
     }
-
-    Can_ReturnType::CAN_OK
-}
-
-fn can_write_frame(hth: &Can_HardwareObjectConfigType, pdu_info: &Can_PduType) -> Can_ReturnType {
-    if can_validate_pdu(pdu_info) != Can_ReturnType::CAN_OK {
-        return Can_ReturnType::CAN_NOT_OK;
-    }
-
-    let controller_config = match can_get_controller_config(hth.controller_ref) {
-        Some(config) => config,
-        None => return Can_ReturnType::CAN_NOT_OK,
-    };
-
-    let tx_buffer_number = match can_tx_buffer_number(hth.mcp2515_buffer) {
-        Some(buffer_number) => buffer_number,
-        None => return Can_ReturnType::CAN_NOT_OK,
-    };
-
-    match mcp2515_tx_buffer_is_pending(controller_config.mcp2515_device_id, tx_buffer_number) {
-        Some(true) => return Can_ReturnType::CAN_BUSY,
-        Some(false) => {}
-        None => return Can_ReturnType::CAN_NOT_OK,
-    }
-
-    let _ = mcp2515_abort_tx_buffer(controller_config.mcp2515_device_id, tx_buffer_number);
-
-    let standard_id = hth.id_type == Can_IdTypeConfig::STANDARD;
-    if mcp2515_write_header(
-        controller_config.mcp2515_device_id,
-        pdu_info.id,
-        pdu_info.length,
-        tx_buffer_number,
-        standard_id,
-    ) != MCP2515ReturnType::MCP2515_E_OK
-    {
-        return Can_ReturnType::CAN_NOT_OK;
-    }
-
-    let pdu_slice = unsafe { core::slice::from_raw_parts(pdu_info.sdu, pdu_info.length as usize) };
-    if mcp2515_write_data(
-        controller_config.mcp2515_device_id,
-        tx_buffer_number,
-        pdu_slice,
-    ) != MCP2515ReturnType::MCP2515_E_OK
-    {
-        return Can_ReturnType::CAN_NOT_OK;
-    }
-
-    if mcp_2515_request_to_send(controller_config.mcp2515_device_id, tx_buffer_number)
-        != MCP2515ReturnType::MCP2515_E_OK
-    {
-        return Can_ReturnType::CAN_NOT_OK;
-    }
-
-    Can_ReturnType::CAN_OK
+    unsafe { CAN_CONTROLER_RUNTIME_STATUS[controller_index].controller_state }
 }

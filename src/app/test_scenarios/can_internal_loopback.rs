@@ -15,6 +15,8 @@
 //     BXCAN1_TEST_MCR_SNAPSHOT and BXCAN1_TEST_MSR_SNAPSHOT retain the final
 //     controller state for diagnosis.
 
+use crate::mcal::can::can_rx::Can_ResolveHrhFromFilterMatchIndex;
+use crate::mcal::cfg::can_cfg::CAN_CONFIG;
 use crate::register::bxcan::*;
 use crate::register::bxcan_type::*;
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
@@ -131,7 +133,7 @@ fn transmit_and_verify() -> CanLoopbackTestResult {
         return set_test_result(CanLoopbackTestResult::InvalidDlc);
     }
     bxCan_write_data(BxCanControllerNumberType::BxCan1, mailbox, &BXCAN_TEST_DATA);
-    bxCan_release_mailbox(BxCanControllerNumberType::BxCan1, mailbox);
+    bxCan_request_transmission(BxCanControllerNumberType::BxCan1, mailbox);
 
     let mut timeout = BXCAN_TEST_TIMEOUT;
     loop {
@@ -166,11 +168,14 @@ fn transmit_and_verify() -> CanLoopbackTestResult {
 
     match received_frame {
         Some(frame)
-            if frame.id == BXCAN_TEST_ID
-                && !frame.is_extended_id
-                && !frame.is_remote_frame
-                && frame.dlc == 8
-                && frame.data == BXCAN_TEST_DATA =>
+            if frame.rx_frame.id == BXCAN_TEST_ID
+                && !frame.rx_frame.is_extended_id
+                && !frame.rx_frame.is_remote_frame
+                && frame.rx_frame.dlc == 8
+                && frame.rx_frame.data == BXCAN_TEST_DATA
+                && frame.filter_match_index == 0
+                && Can_ResolveHrhFromFilterMatchIndex(&CAN_CONFIG, 0, frame.filter_match_index)
+                    == Some(0) =>
         {
             set_test_result(CanLoopbackTestResult::Passed)
         }

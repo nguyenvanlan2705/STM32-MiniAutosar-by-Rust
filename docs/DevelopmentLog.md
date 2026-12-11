@@ -1375,7 +1375,7 @@ cargo build
 cargo build --no-default-features --features stm32f411
 ```
 
-The repository root is `D:\STM32\Rust\MiniAutosar\STM32-MiniAutosar-by-Rust`, not its parent directory. Cargo searches the current directory and its parents for `Cargo.toml`.
+The repository root is `C:\Workspace\STM32\Rust\MiniAutosar\STM32-MiniAutosar-by-Rust`, not its parent directory. Cargo searches the current directory and its parents for `Cargo.toml`.
 
 Next hardware direction:
 

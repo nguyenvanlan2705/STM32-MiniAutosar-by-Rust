@@ -17,6 +17,10 @@ use crate::bsw::usartif::usartif_rx::{
 use crate::bsw::usartif::usartif_tx::usartif_transmit;
 use crate::bsw::usartif::usartif_type::{UsartIf_PduStatus, UsartIf_ReturnType};
 use crate::mcal::adc::adc::{Adc_Init, Adc_MainFunction_Handling};
+#[cfg(feature = "stm32f407")]
+use crate::mcal::can::can_rx::Can_MainFunction_Read;
+#[cfg(feature = "stm32f407")]
+use crate::mcal::can::can_tx::Can_MainFunction_Write;
 use crate::mcal::cfg::adc_cfg::ADC_CONFIG;
 use crate::mcal::cfg::spi_cfg::SPI_CONFIG;
 use crate::mcal::exti::exti_init;
@@ -94,6 +98,11 @@ pub fn scheduler_runnable_10ms() {
     comm_mainfunction();
     Adc_MainFunction_Handling();
     iohwab_sensor_mainfunction();
+    #[cfg(feature = "stm32f407")]
+    {
+        Can_MainFunction_Read();
+        Can_MainFunction_Write();
+    }
 }
 pub fn scheduler_runnable_1000ms() {
     if scheduler_is_network_fullcom() {

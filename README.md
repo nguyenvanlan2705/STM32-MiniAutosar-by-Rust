@@ -40,7 +40,7 @@ The active demo currently covers:
 Run Cargo from the repository directory that contains this `Cargo.toml`:
 
 ```powershell
-cd D:\STM32\Rust\MiniAutosar\STM32-MiniAutosar-by-Rust
+cd C:\Workspace\STM32\Rust\MiniAutosar\STM32-MiniAutosar-by-Rust
 
 # Default variant: STM32F407
 cargo build

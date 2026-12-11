@@ -1,101 +1,170 @@
 #![allow(dead_code)]
 #![allow(non_camel_case_types)]
 #![allow(non_snake_case)]
-use crate::mcal::can_type::{
-    Can_ConfigType, Can_ControllerConfigSetType, Can_ControllerConfigType, Can_GeneralConfigType,
-    Can_HandleType, Can_HardwareObjectConfigSetType, Can_HardwareObjectConfigType,
-    Can_IdTypeConfig, Can_ObjectType, Mcp2515BufferType,
-};
-use crate::mcal::external::mcp2515_type::{MCP2515BaudRate, Mcp2515DeviceId};
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16};
 
-pub const CAN_CONTROLLER_CONFIG_SET: Can_ControllerConfigSetType = Can_ControllerConfigSetType {
-    controllers: &[
-        Can_ControllerConfigType {
-            controller_id: 0,
-            mcp2515_device_id: Mcp2515DeviceId::MCP2515_1,
-            baudrate: MCP2515BaudRate::BAUD_500KBPS,
-        },
-        Can_ControllerConfigType {
-            controller_id: 1,
-            mcp2515_device_id: Mcp2515DeviceId::MCP2515_2,
-            baudrate: MCP2515BaudRate::BAUD_500KBPS,
-        },
-    ],
+use crate::mcal::can::can_type::*;
+use crate::register::bxcan_type::{
+    BxCanBitTiming, BxCanControllerNumberType, BxCanFilterFifo, BxCanFilterMode, BxCanFilterScale,
 };
-pub const CAN_HARDWARE_OBJECT_CONFIG_SET: Can_HardwareObjectConfigSetType =
-    Can_HardwareObjectConfigSetType {
-        hardware_objects: &[
-            // Hardware Object 0: Receive object for Controller 0 (MCP2515_1)
-            Can_HardwareObjectConfigType {
-                object_id: 0, //hth0
-                controller_ref: 0,
-                object_type: Can_ObjectType::TRANSMIT,
-                handle_type: Can_HandleType::BASIC,
-                id_type: Can_IdTypeConfig::STANDARD,
-                object_count: 1,
-                id_filter: 0x100,
-                hw_filter_mask: 0x7FF,
-                mcp2515_buffer: Mcp2515BufferType::TXB0,
+use core::sync::atomic::AtomicBool;
+
+pub const CAN_NB_CONTROLLERS: usize = 2;
+
+pub const CAN_TIMEOUT: u32 = 100_000;
+pub const CAN_CONTROLLERS: &[Can_ControllerConfigType] = &[
+    Can_ControllerConfigType {
+        can_controller_number: BxCanControllerNumberType::BxCan1,
+        baudrate: Can_BaudrateConfigType {
+            baudrate: Can_BaudrateType::CAN_500KBPS,
+            bit_timing: BxCanBitTiming {
+                prescaler: 2,
+                time_segment_1: 13,
+                time_segment_2: 2,
+                sync_jump_width: 1,
             },
-            Can_HardwareObjectConfigType {
-                object_id: 1, //hrh0
-                controller_ref: 0,
-                object_type: Can_ObjectType::RECEIVE,
-                handle_type: Can_HandleType::BASIC,
-                id_type: Can_IdTypeConfig::STANDARD,
-                object_count: 1,
-                id_filter: 0x200,
-                hw_filter_mask: 0x7FF,
-                mcp2515_buffer: Mcp2515BufferType::RXB0,
+        },
+        tx_mailboxes_size: CAN_NB_TX_HW_OBJECTS as u8,
+        rx_fifo_size: CAN_NB_RX_HW_OBJECTS as u8,
+        tx_processing_type: Can_TxProcessingType::CAN_TX_PROCESSING_POLLING,
+        rx_processing_type: Can_RxProcessingType::CAN_RX_PROCESSING_POLLING,
+    },
+    Can_ControllerConfigType {
+        can_controller_number: BxCanControllerNumberType::BxCan2,
+        baudrate: Can_BaudrateConfigType {
+            baudrate: Can_BaudrateType::CAN_500KBPS,
+            bit_timing: BxCanBitTiming {
+                prescaler: 2,
+                time_segment_1: 13,
+                time_segment_2: 2,
+                sync_jump_width: 1,
             },
-            Can_HardwareObjectConfigType {
-                object_id: 2, //hth1
-                controller_ref: 1,
-                object_type: Can_ObjectType::TRANSMIT,
-                handle_type: Can_HandleType::BASIC,
-                id_type: Can_IdTypeConfig::STANDARD,
-                object_count: 1,
-                id_filter: 0x300,
-                hw_filter_mask: 0x7FF,
-                mcp2515_buffer: Mcp2515BufferType::TXB0,
-            },
-            Can_HardwareObjectConfigType {
-                object_id: 3, //hrh1
-                controller_ref: 1,
-                object_type: Can_ObjectType::RECEIVE,
-                handle_type: Can_HandleType::BASIC,
-                id_type: Can_IdTypeConfig::STANDARD,
-                object_count: 1,
-                id_filter: 0x400,
-                hw_filter_mask: 0x7FF,
-                mcp2515_buffer: Mcp2515BufferType::RXB0,
-            },
-        ],
-    };
-pub const CAN_GENERAL_CONFIG: Can_GeneralConfigType = Can_GeneralConfigType {
+        },
+        tx_mailboxes_size: 0,
+        rx_fifo_size: 0,
+        tx_processing_type: Can_TxProcessingType::CAN_TX_PROCESSING_POLLING,
+        rx_processing_type: Can_RxProcessingType::CAN_RX_PROCESSING_POLLING,
+    },
+];
+
+pub const CAN_HARDWARE_OBJECTS: &[Can_HardwareObjectConfigType] = &[
+    Can_HardwareObjectConfigType {
+        object_id: 0,
+        controller_ref: 0,
+        object_type: Can_ObjectType::RECEIVE,
+        handle_type: Can_HandleType::BASIC,
+        id_type: Can_IdTypeType::STANDARD,
+        tx_buffer_type: Can_TxBufferType::BUFFER,
+        rx_buffer_type: Can_RxBufferType::FIFO0,
+        hw_object_count: 1,
+    },
+    Can_HardwareObjectConfigType {
+        object_id: 1,
+        controller_ref: 0,
+        object_type: Can_ObjectType::TRANSMIT,
+        handle_type: Can_HandleType::BASIC,
+        id_type: Can_IdTypeType::STANDARD,
+        tx_buffer_type: Can_TxBufferType::BUFFER,
+        rx_buffer_type: Can_RxBufferType::FIFO0,
+        hw_object_count: 3,
+    },
+];
+
+/// Generated bxCAN allocation for the RECEIVE hardware objects above.
+/// Bank 0 accepts every standard data frame and routes it to FIFO0/HRH 0.
+pub const CAN_BXCAN_FILTER_BANKS: &[Can_BxCanFilterBankConfigType] =
+    &[Can_BxCanFilterBankConfigType {
+        controller_ref: 0,
+        filter_bank: 0,
+        filter_match_index: 0,
+        hrh: 0,
+        filter_mode: BxCanFilterMode::MASK,
+        filter_scale: BxCanFilterScale::SCALE_32_BIT,
+        fifo: BxCanFilterFifo::FIFO0,
+        filter: Can_HwFilterType {
+            hw_filter_code: 0,
+            hw_filter_mask: 0,
+        },
+    }];
+
+pub const CAN_BXCAN: Can_BxCanConfigType = Can_BxCanConfigType {
+    first_can2_filter_bank: 14,
+    filter_banks: CAN_BXCAN_FILTER_BANKS,
+};
+
+pub const CAN_GENERAL: Can_GeneralConfigType = Can_GeneralConfigType {
     dev_error_detect: false,
     version_info_api: false,
     multiplexed_transmission: false,
-    main_function_write_period_ms: 10,
-    main_function_read_period_ms: 10,
-    main_function_busoff_period_ms: 100,
-    main_function_mode_period_ms: 100,
+    main_function_rw_period_ms: 10,
+    main_function_busoff_period_ms: 0,
+    main_function_mode_period_ms: 0,
+    main_function_wakeup_period_ms: 0,
 };
 
 pub const CAN_CONFIG: Can_ConfigType = Can_ConfigType {
-    controllers: CAN_CONTROLLER_CONFIG_SET.controllers,
-    hardware_objects: CAN_HARDWARE_OBJECT_CONFIG_SET.hardware_objects,
-    general: CAN_GENERAL_CONFIG,
+    controllers: CAN_CONTROLLERS,
+    hardware_objects: CAN_HARDWARE_OBJECTS,
+    bxcan: CAN_BXCAN,
+    general: CAN_GENERAL,
 };
+/* Runtime configuration */
+pub const CAN_NB_TX_HW_OBJECTS: usize = 3;
+pub const CAN_NB_RX_HW_OBJECTS: usize = 2;
 
-pub const CAN_HARDWARE_OBJECT_COUNT: usize = CAN_CONFIG.hardware_objects.len();
-pub const CAN_INVALID_PDUID: u16 = 0xFFFF;
+pub static mut CAN_TX_HW_OBJECTS: [Can_TxHwObjectStatusType; CAN_NB_TX_HW_OBJECTS] = [
+    Can_TxHwObjectStatusType {
+        mailbox_index: 0,
+        hth: 0,
+        sw_pdu_handle: 0,
+        is_busy: false,
+        transmission_status: Can_ReturnType::CAN_NOT_OK,
+    },
+    Can_TxHwObjectStatusType {
+        mailbox_index: 1,
+        hth: 0,
+        sw_pdu_handle: 0,
+        is_busy: false,
+        transmission_status: Can_ReturnType::CAN_NOT_OK,
+    },
+    Can_TxHwObjectStatusType {
+        mailbox_index: 2,
+        hth: 0,
+        sw_pdu_handle: 0,
+        is_busy: false,
+        transmission_status: Can_ReturnType::CAN_NOT_OK,
+    },
+];
+pub static mut CAN_RX_HW_OBJECTS: [Can_RxHwObjectStatusType; CAN_NB_RX_HW_OBJECTS] = [
+    Can_RxHwObjectStatusType {
+        curr_rx_fifo: 0,
+        is_busy: false,
+        reception_status: Can_ReturnType::CAN_NOT_OK,
+    },
+    Can_RxHwObjectStatusType {
+        curr_rx_fifo: 1,
+        is_busy: false,
+        reception_status: Can_ReturnType::CAN_NOT_OK,
+    },
+];
 
-pub static mut CAN_CONFIG_PTR: Option<&'static Can_ConfigType> = None; // This will be set in Can_Init function
+pub static mut CAN_CONTROLER_RUNTIME_STATUS: [Can_ControllerRuntimeStatusType; CAN_NB_CONTROLLERS] = [
+    Can_ControllerRuntimeStatusType {
+        controller_state: Can_ControllerStateType::CAN_CS_UNINIT,
+        error_state: Can_ErrorStateType::CAN_ERRORSTATE_ACTIVE,
+        hth_status_ref: 0,
+        hrh_status_ref: 0,
+        busoff_status: Can_ReturnType::CAN_NOT_OK,
+    },
+    Can_ControllerRuntimeStatusType {
+        controller_state: Can_ControllerStateType::CAN_CS_UNINIT,
+        error_state: Can_ErrorStateType::CAN_ERRORSTATE_ACTIVE,
+        // CAN2 has no configured HTH/HRH yet. One-past-end references are safe
+        // because both allocated slot counts are zero.
+        hth_status_ref: CAN_NB_TX_HW_OBJECTS as u8,
+        hrh_status_ref: CAN_NB_RX_HW_OBJECTS as u8,
+        busoff_status: Can_ReturnType::CAN_NOT_OK,
+    },
+];
+
+pub static mut CAN_CONFIG_PTR: Option<&'static Can_ConfigType> = None;
 pub static CAN_DRIVER_INITIALIZED: AtomicBool = AtomicBool::new(false); // This will be set to true in Can_Init function
-pub static CAN_CONTROLLER_STATE: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)]; // Runtime state by configured controller index
-pub static CAN_HTH_PENDING: [AtomicBool; CAN_HARDWARE_OBJECT_COUNT] =
-    [const { AtomicBool::new(false) }; CAN_HARDWARE_OBJECT_COUNT];
-pub static CAN_HTH_ACTIVE_SW_PDU: [AtomicU16; CAN_HARDWARE_OBJECT_COUNT] =
-    [const { AtomicU16::new(CAN_INVALID_PDUID) }; CAN_HARDWARE_OBJECT_COUNT];

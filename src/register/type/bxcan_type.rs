@@ -193,3 +193,9 @@ pub struct BxCanFrame {
     pub dlc: u8,
     pub data: [u8; 8],
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BxCanRxFrame {
+    pub rx_frame: BxCanFrame,
+    pub filter_match_index: u8,
+}
