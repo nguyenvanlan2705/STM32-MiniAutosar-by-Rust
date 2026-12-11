@@ -36,18 +36,15 @@ pub enum CanIf_PduModeType {
     CANIF_TX_OFFLINE_ACTIVE,
     CANIF_ONLINE,
 }
-
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CanIf_LPduType {
+    CANIF_FULL_CAN,
+    CANIF_BASIC_CAN,
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CanIf_NotifStatusType {
     CANIF_NO_NOTIFICATION,
     CANIF_TX_RX_NOTIFICATION,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CanIf_UpperLayerType {
-    PDUR,
-    CANTP,
-    CANNM,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,32 +70,34 @@ pub struct CanIf_ControllerConfigType {
 ///
 /// Multiple Rx L-PDUs may reference the same HRH. CanIf first selects the HRH
 /// reported by MCAL and then applies the configured CAN ID/mask in software.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub struct CanIf_RxPduConfigType {
     pub rx_pdu_id: CanIf_RxPduIdType,
     pub target_pdu_id: PduIdType,
     pub controller_ref: CanIf_ControllerIdType,
+    pub lpdu_type: CanIf_LPduType,
     pub hrh_ref: CanIf_HrhType,
     pub can_id: Can_IdType,
     pub can_id_mask: Can_IdType,
     pub can_id_type: CanIf_CanIdType,
     pub expected_dlc: u8,
     pub dlc_check: bool,
-    pub upper_layer: CanIf_UpperLayerType,
+    pub rx_indication: Option<CanIf_RxIndicationCallbackType>,
 }
 
 /// Static transmit L-PDU configuration used to build `Can_PduType`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub struct CanIf_TxPduConfigType {
     pub tx_pdu_id: CanIf_TxPduIdType,
     pub confirmation_pdu_id: PduIdType,
     pub controller_ref: CanIf_ControllerIdType,
+    pub lpdu_type: CanIf_LPduType,
     pub hth_ref: CanIf_HthType,
     pub can_id: Can_IdType,
     pub can_id_type: CanIf_CanIdType,
     pub dlc: u8,
-    pub upper_layer: CanIf_UpperLayerType,
-    pub trigger_transmit: bool,
+    pub tx_confirmation: Option<CanIf_TxConfirmationCallbackType>,
+    pub trigger_transmit: Option<CanIf_TriggerTransmitCallbackType>,
     pub truncate: bool,
     pub dynamic_can_id: bool,
 }
@@ -111,14 +110,6 @@ pub type CanIf_ControllerModeIndicationCallbackType =
     fn(CanIf_ControllerIdType, Can_ControllerStateType);
 
 #[derive(Debug, Clone, Copy)]
-pub struct CanIf_UpperLayerConfigType {
-    pub upper_layer: CanIf_UpperLayerType,
-    pub rx_indication: Option<CanIf_RxIndicationCallbackType>,
-    pub tx_confirmation: Option<CanIf_TxConfirmationCallbackType>,
-    pub trigger_transmit: Option<CanIf_TriggerTransmitCallbackType>,
-}
-
-#[derive(Debug, Clone, Copy)]
 pub struct CanIf_ControllerCallbacksType {
     pub bus_off: Option<CanIf_ControllerBusOffCallbackType>,
     pub mode_indication: Option<CanIf_ControllerModeIndicationCallbackType>,
@@ -129,7 +120,9 @@ pub struct CanIf_ConfigType {
     pub controllers: &'static [CanIf_ControllerConfigType],
     pub rx_pdus: &'static [CanIf_RxPduConfigType],
     pub tx_pdus: &'static [CanIf_TxPduConfigType],
-    pub upper_layers: &'static [CanIf_UpperLayerConfigType],
+    pub number_of_controllers: usize,
+    pub number_of_rx_pdus: usize,
+    pub number_of_tx_pdus: usize,
     pub controller_callbacks: CanIf_ControllerCallbacksType,
     pub software_filter_type: CanIf_SoftwareFilterType,
 }
@@ -147,6 +140,6 @@ pub struct CanIf_RxPduRuntimeType {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CanIf_TxPduRuntimeType {
-    pub dynamic_can_id: CanIf_DynamicIdType,
+    pub dynamic_can_id: Option<CanIf_DynamicIdType>,
     pub notification_status: CanIf_NotifStatusType,
 }
